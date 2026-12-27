@@ -6,6 +6,13 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
+No config change, but the install step changes: after checking out the tag, run both `pip install` steps in the README's Setup, then restart the site. Later upgrades need both again whenever `requirements.txt` has changed.
+
+- The site installs from a lock file, `requirements.txt`, with exact versions and hashes (setuptools included), so pip, which runs as root, refuses a package that isn't the one that was tested. `requirements-dev.txt` adds the development tools. `pyproject.toml` still sets the version ranges.
+- CI also tests the locked versions, and the release workflow installs them and runs the linter before the tests.
+- Dependabot proposes updates to the Python packages and GitHub Actions weekly, in one pull request each.
+- The tests pass when run as root.
+
 ## [2.0.2] - 2026-10-16
 
 For monitor 2.1.0 and later. No config change: install the tag and restart the site.

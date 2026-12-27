@@ -46,10 +46,24 @@ The site runs as its own user, `isis-push`, so a compromise can't act as the mon
    sudo apt install python3-venv   # on Debian/Ubuntu, if venv isn't available yet
    sudo git clone --branch vX.Y.Z https://github.com/MaxPelly/ISIS_Push_Site /opt/isis-push-site
    sudo python3 -m venv /opt/isis-push-site/.venv
-   sudo /opt/isis-push-site/.venv/bin/pip install -e /opt/isis-push-site
+   sudo /opt/isis-push-site/.venv/bin/pip install --require-hashes --only-binary :all: -r /opt/isis-push-site/requirements.txt
+   sudo /opt/isis-push-site/.venv/bin/pip install --no-deps --no-build-isolation -e /opt/isis-push-site
    sudo chmod -R o+rX /opt/isis-push-site   # in case your umask reaches sudo: isis-push must read it
    sudo useradd --system --no-create-home --shell /usr/sbin/nologin isis-push
    sudo groupadd --system isis-ingest   # the monitor's unit joins it (SupplementaryGroups=), so no user needs to
+   ```
+   `pip` runs as root here, so it installs in two steps:
+   - The first installs the exact versions in `requirements.txt`. pip refuses any download whose hash isn't listed there, and any source package, whose build would run its code as root. See pip's [Secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/) page, which also covers `--no-deps`.
+   - The second adds the site itself and downloads nothing. `--no-build-isolation` makes it build with the setuptools the first step installed, rather than fetching one that isn't checked. That option is described on the [pip install](https://pip.pypa.io/en/stable/cli/pip_install/) page, not on Secure installs.
+
+   Try both in a throwaway virtual environment first, without `sudo`:
+   ```bash
+   cd "$(mktemp -d)"
+   git clone --branch vX.Y.Z https://github.com/MaxPelly/ISIS_Push_Site .
+   python3 -m venv .venv
+   .venv/bin/pip install --require-hashes --only-binary :all: -r requirements.txt
+   .venv/bin/pip install --no-deps --no-build-isolation -e .
+   .venv/bin/python -m push_site --version
    ```
 
 2. **Create the shared secret**, root's alone: systemd hands each service its own copy as a credential (`LoadCredential=`). The monitor's unit loads the same file. Surrounding whitespace is ignored.
@@ -191,9 +205,20 @@ A push carries only the id, the severity, the title (the emoji and title, cut to
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+.venv/bin/pip install --no-deps --no-build-isolation -e .
+.venv/bin/ruff check .
 .venv/bin/python -m pytest
 ```
+
+The dependencies' version ranges are in `pyproject.toml`. `requirements.txt` (what the server installs) and `requirements-dev.txt` (the same, plus the development tools) lock exact versions and hashes, including setuptools, whose range is in `requirements-build.in`: keep that the same as `pyproject.toml`'s `[build-system]`. After changing a range, regenerate both with [uv](https://docs.astral.sh/uv/), in this order:
+
+```bash
+uv pip compile --universal --python-version 3.12 --generate-hashes pyproject.toml requirements-build.in -o requirements.txt
+uv pip compile --universal --python-version 3.12 --generate-hashes --extra dev -c requirements.txt pyproject.toml requirements-build.in -o requirements-dev.txt
+```
+
+This keeps the versions already locked where it can. Add `--upgrade` to both to move to the newest ones.
 
 The code is in `push_site/`:
 
@@ -219,4 +244,4 @@ Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and set `__version__` to `X.Y.Z`.
 2. Commit, then tag and push: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
 
-The release workflow checks the tag matches `__version__`, runs the tests and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, run its `pip install -e /opt/isis-push-site` again if the dependencies changed, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site).
+The release workflow checks the tag matches `__version__`, runs the tests and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, run both of Setup's `pip install` steps again if `requirements.txt` changed, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site).
