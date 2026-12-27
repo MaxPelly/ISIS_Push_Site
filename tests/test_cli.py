@@ -6,6 +6,12 @@ from push_site.push import load_vapid_key, public_key
 from push_site.storage import Store
 
 
+@pytest.fixture(autouse=True)
+def not_root(monkeypatch):
+    """The commands refuse to run as root, which the tests may be run as."""
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+
+
 @pytest.fixture
 def ini(tmp_path, monkeypatch):
     """No secret: only serving needs it, not the admin commands."""
