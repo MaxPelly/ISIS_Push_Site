@@ -1,0 +1,70 @@
+#!/bin/sh
+# Runs the site's admin commands from a phone: `isis devices` here is
+# `isis-push devices` on the server, over ssh. See "From a phone" in the README.
+# The server is the host "isis" in ~/.ssh/config, or the one ISIS_HOST names.
+# If a phone can't run this file directly, having no /bin/sh, use `sh isis` (or
+# try Termux's termux-fix-shebang on it).
+set -eu
+
+case "${1:-}" in
+    ''|-h|--help)
+        cat <<'USAGE'
+usage: isis invite [LABEL] [--uses N] [--days D] [--link-only]
+       isis COMMAND [ARGUMENT ...]
+Runs isis-push on the server. Without a label, invite asks for one, which
+then needs no quoting. `isis COMMAND --help` shows a command's options.
+USAGE
+        exit ;;
+esac
+
+# ssh sends one string, which the server's shell parses again, so each argument
+# goes in single quotes. A single quote can't be written inside them, and fish
+# treats a backslash there as special, so each of those goes in double quotes
+# instead: '"'"' and '"\\"'. bash, dash, zsh and fish all read that the same way.
+remote=isis-push
+add() {
+    rest=$1
+    quoted=
+    while :; do
+        plain=${rest%%[\'\\]*}
+        quoted=$quoted$plain
+        rest=${rest#"$plain"}
+        case $rest in
+            \'*) quoted=$quoted"'\"'\"'" ;;
+            \\*) quoted=$quoted"'\"\\\\\"'" ;;
+            *) break ;;
+        esac
+        rest=${rest#?}
+    done
+    remote="$remote '$quoted'"
+}
+
+find_label=
+if [ "$1" = invite ]; then find_label=yes; fi
+for arg in "$@"; do
+    case $arg in --label|--label=*|-h|--help) find_label= ;; esac
+done
+
+if [ "$find_label" ]; then
+    add invite
+    shift
+    if [ $# -eq 0 ] || [ "${1#--}" != "$1" ]; then
+        printf 'Label: ' >&2
+        IFS= read -r label || :
+    else
+        label=$1
+        shift
+        while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do
+            label="$label $1"
+            shift
+        done
+    fi
+    case $label in
+        *[!\ ]*) add "--label=$label" ;;
+        *) echo "isis: the label is empty" >&2; exit 2 ;;
+    esac
+fi
+for arg in "$@"; do add "$arg"; done
+
+# -t gives sudo a terminal to ask for the password on.
+exec ssh -t "${ISIS_HOST:-isis}" "$remote"

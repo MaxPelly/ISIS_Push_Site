@@ -6,6 +6,8 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
+- `deploy/isis` runs the admin commands from a phone over SSH (e.g. Termux or iSH), and `isis invite` asks for the label, so an apostrophe needs no quoting. It's optional and changes nothing on the server: see "From a phone" in the README, which also covers a lost phone.
+
 ## [2.1.0] - 2026-12-28
 
 For monitor 2.1.0 and later. No config change, but the install step changes, for this and every later upgrade: check out the tag, run both `pip install` steps in the README's Setup and its `chmod`, install `deploy/isis-push` again as in step 4 (the old one refuses the new commands; if you edited its paths, edit them again), then restart the site.

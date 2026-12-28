@@ -162,6 +162,45 @@ Send the link it prints. The person receiving it then does one of the following:
 
   Web Push only works in Home Screen apps on iOS, and the app may not share Safari's cookies, so joining happens inside the app.
 
+### From a phone
+
+`deploy/isis` runs these from a phone that can already `ssh` to the server with a key, such as Android with Termux or iOS with iSH. `isis devices` on the phone is `isis-push devices` on the server, where `sudo` asks for your password as usual. `isis invite` asks for the label, so an apostrophe in it needs no quoting; `isis invite Test phone --uses 2` works too.
+
+1. **Name the server** in the phone's `~/.ssh/config` (ssh_config(5)). Use its IP address: Cloudflare's proxy doesn't carry SSH, so a proxied name won't reach it. If your usual `ssh` command has `-p` or `-i`, add a `Port` or `IdentityFile` line.
+   ```
+   Host isis
+       HostName 203.0.113.7
+       User your-user-on-the-server
+   ```
+   Only you may be able to write to that file (`chmod 600 ~/.ssh/config`), or `ssh` refuses it. Test it with `ssh isis true && echo OK`, which should print `OK` without asking for a password. If it asks whether to trust the server's key, compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` (ssh-keygen(1)), run on the server from a device that already trusts it.
+
+   Your login shell on the server can be `bash`, `dash`, `zsh` or `fish`, but not `csh`.
+2. **Copy the script** from the server's checkout (ssh(1)), once that has a release that includes it. In Termux, whose own directory is `$PREFIX`:
+   ```bash
+   ssh isis cat /opt/isis-push-site/deploy/isis > "$PREFIX/bin/isis.new" && chmod 755 "$PREFIX/bin/isis.new" && mv "$PREFIX/bin/isis.new" "$PREFIX/bin/isis"
+   ```
+   In iSH:
+   ```bash
+   ssh isis cat /opt/isis-push-site/deploy/isis > /usr/local/bin/isis.new && chmod 755 /usr/local/bin/isis.new && mv /usr/local/bin/isis.new /usr/local/bin/isis
+   ```
+   Test it with `isis --help`, which doesn't connect, then `isis devices`. If the first can't run because there's no `/bin/sh`, use `sh "$PREFIX/bin/isis" --help`, or try Termux's `termux-fix-shebang "$PREFIX/bin/isis"` (not checked here) and test it again.
+
+To use another host, set `ISIS_HOST`, e.g. `ISIS_HOST=other isis devices`.
+
+**If you lose the phone,** first decide whether someone could have used it: it could have been unlocked, with an SSH session open or a key that needs no passphrase (or that `ssh-agent` already holds).
+
+- **If so, or if you're unsure,** treat your account on the server as compromised. Someone in it could have set a trap for your `sudo` password, and nothing you can check from inside the account rules that out, so don't type your password there. Do the steps below as root by another way in: the server's console, logged in as root (logging in there as yourself runs the account's own files, so it's no safer), or another administrator's account. If you've used `sudo` in the account since losing the phone, or shortly before in a session still open on it, they may already have the whole server. These steps don't make the account safe again, as something left in it, running or not, could let them back in: don't use it until it's been cleaned or replaced, which goes beyond this README.
+- **If not,** do them from another device, in your own account.
+
+`YOU` is your username on the server.
+
+1. **Remove its key.** Open `~YOU/.ssh/authorized_keys` itself, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"), and delete the phone's line and any you don't recognise. Do the same for `~YOU/.ssh/authorized_keys2` if it exists (sshd_config(5), "AuthorizedKeysFile"). If you're working in your own account, check that you can still log in from a second terminal before you log out.
+2. **End open sessions,** which still work without the key. `pgrep -u YOU -af '^sshd'` lists every connection to the account. Yours is the one that names your terminal: `@pts/3` if `tty` (run outside `tmux`) prints `/dev/pts/3`. `kill` the others by their numbers, run `pgrep` again, and `kill -KILL` any that stay. As root by another way in, end them all.
+3. **Remove its access to the site.** Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise. Then run `isis-push devices`, and `isis-push revoke` for the phone and any you don't recognise.
+4. **Remove its key from any other server** that accepts it.
+
+Give each device its own SSH key, so that removing one doesn't lock out the others, with a comment that names it: `ssh-keygen -t ed25519 -C "my phone"`. Give the key a passphrase when it asks (`ssh-keygen -p` adds one to an existing key; ssh-keygen(1)), and the phone a screen lock: they are what protect the server if the phone is lost.
+
 ## The Status section
 
 The top of the app shows the monitor's latest status, from `/ingest/status` (below), to signed-in devices only. It's read every 5 seconds while the page is visible, and the monitor sends it within 5 seconds of a change, so it's at most about 10 seconds behind.
