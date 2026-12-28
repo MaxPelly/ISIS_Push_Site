@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import socket
+import sqlite3
 import stat
 import unicodedata
 from datetime import datetime
@@ -113,7 +114,8 @@ def devices(config, store: Store, args) -> None:
 def revoke(config, store: Store, args) -> None:
     label = _label_of(store, args.device_id)
     # A new device can be given a revoked one's id, so one picked from an old list may not be the one meant.
-    if args.label is not None and args.label != label:
+    # Compared by word, as a label may have been stored with stray spaces.
+    if args.label is not None and args.label.split() != label.split():
         raise SystemExit(f"Device {args.device_id} is {label!r}, not {args.label!r}; it wasn't revoked.")
     if not store.delete_device(args.device_id, label):  # the site or another command got there first
         raise SystemExit(f"Device {args.device_id} is no longer {label!r}; it wasn't revoked.")
@@ -152,11 +154,19 @@ def _positive(kind):
     return parse
 
 
+def _device_id(value: str) -> int:
+    number = int(value)
+    if not 0 < number < 2**63:  # SQLite's largest integer
+        raise argparse.ArgumentTypeError("must be an id, as `devices` shows")
+    return number
+
+
 def _label(value: str) -> str:
-    """One line of text: the lists show one device or invite a line."""
+    """One line of text: the lists show one device or invite a line. Without
+    the space a phone's keyboard adds after a word."""
     if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in value):
         raise argparse.ArgumentTypeError("must be one line of text")
-    return value
+    return value.strip()
 
 
 def _invite_id(value: str) -> str:
@@ -185,9 +195,9 @@ def main(argv=None) -> None:
     command("cancel", "cancel an invite").add_argument("invite_id", type=_invite_id, help="its id, from `invites`")
     command("devices", "list signed-in devices")
     sub = command("revoke", "sign a device out and drop its subscription")
-    sub.add_argument("device_id", type=int, help="its id, from `devices`")
+    sub.add_argument("device_id", type=_device_id, help="its id, from `devices`")
     sub.add_argument("--label", help="only if this is the device's label, in case its id has been reused")
-    command("test", "send a device a test notification").add_argument("device_id", type=int, help="its id, from `devices`")
+    command("test", "send a device a test notification").add_argument("device_id", type=_device_id, help="its id, from `devices`")
     command("vapid", "create the site's VAPID key (once, before the first serve)")
     args = parser.parse_args(argv)
     if os.geteuid() == 0:
@@ -213,6 +223,10 @@ def main(argv=None) -> None:
             store.close()
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from None
+    except sqlite3.OperationalError as exc:  # e.g. locked for longer than the busy timeout
+        if args.command == "serve":
+            raise
+        raise SystemExit(f"Database error: {exc}") from None
 
 
 if __name__ == "__main__":
