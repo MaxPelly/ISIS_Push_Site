@@ -59,6 +59,7 @@ async def test_refused_invites_are_logged_at_most_once_a_minute(site, caplog, mo
         callback(*args)
 
     def logged():
+        assert "x" * 43 not in caplog.text
         counts = [int(r.getMessage().split()[1]) for r in caplog.records if r.getMessage().startswith("Refused")]
         caplog.clear()
         return counts
