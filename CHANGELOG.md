@@ -6,21 +6,24 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
-No config change, but the install step changes: after checking out the tag, run both `pip install` steps in the README's Setup and its `chmod`, install `deploy/isis-push` again as in step 4 (the old one refuses the new commands), then restart the site. Do the same for every later upgrade.
+## [2.1.0] - 2026-12-28
 
-- New admin commands: `invites` lists the links that can still be used, `cancel` cancels one, and `test` sends a device a test notification.
-- `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2"). A link partly used before the upgrade counts from the upgrade on: the next device to join is #1, or has no number if it takes the last use.
-- `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of at most 100 characters, without bidirectional control characters (which can disguise it), and loses any surrounding spaces.
-- Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute, and when the site stops.
-- An admin command that finds the database locked, or is given an impossible device id, says so without a traceback.
-- The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
-- The versions in the page footer are only shown once signed in.
-- `/ingest` takes an optional `urgency`, `high` or `normal`, for the push. Without it, the site works it out as before.
+For monitor 2.1.0 and later. No config change, but the install step changes, for this and every later upgrade: check out the tag, run both `pip install` steps in the README's Setup and its `chmod`, install `deploy/isis-push` again as in step 4 (the old one refuses the new commands; if you edited its paths, edit them again), then restart the site.
+
+Needs SQLite 3.35 or later, for joining with an invite and cancelling one: `python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'` shows yours.
+
+- The site installs from a lock file, `requirements.txt`, with exact versions and hashes (setuptools included), so pip, which runs as root, refuses a package that isn't the one that was tested. `requirements-dev.txt` adds the development tools, and `pyproject.toml` still sets the version ranges.
 - The database gains a column the first time this version opens it. 2.0.2 still works on it, so rolling back needs nothing special.
-- The site installs from a lock file, `requirements.txt`, with exact versions and hashes (setuptools included), so pip, which runs as root, refuses a package that isn't the one that was tested. `requirements-dev.txt` adds the development tools. `pyproject.toml` still sets the version ranges.
-- CI also tests the locked versions, and the release workflow installs them and runs the linter before the tests.
-- Dependabot proposes updates to the Python packages and GitHub Actions weekly, in one pull request each.
-- The tests pass when run as root.
+- New admin commands: `invites` lists the links that can still be used, `cancel` cancels one (devices that already joined with it stay signed in), and `test` sends a device a test notification.
+- `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2"). A link partly used before the upgrade counts from the upgrade on: the next device to join is #1, or has no number if it takes the last use.
+- `revoke` prints the device's label, and with `--label` refuses if that isn't the one given, since a new device can be given a revoked one's id.
+- `invite --link-only` prints only the link. An invite's label must now be one line of at most 100 characters, without bidirectional control characters (which can disguise it), and loses any surrounding spaces.
+- An admin command that finds the database locked, or is given an impossible device id, says so without a traceback.
+- The log shows each device that joins, with its id and label, and how many invites were refused, at most once a minute and when the site stops.
+- The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
+- The page footer shows the versions only once signed in, and takes the monitor's from its status rather than its newest notification.
+- `/ingest` takes an optional `urgency`, `high` or `normal`, for the push. Without it, the site works it out as before.
+- For development: CI also tests the locked versions, the release workflow installs them and runs the linter before the tests, Dependabot proposes updates to the Python packages and GitHub Actions weekly (one pull request each), and the tests pass when run as root.
 
 ## [2.0.2] - 2026-10-16
 
