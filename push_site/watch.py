@@ -52,7 +52,8 @@ class Watch:
         self._feed_down: Optional[Tuple[float, float]] = None
 
     def heard(self, status: dict) -> None:
-        """Take note of a status that has just come."""
+        """Take note of a status that has just come, and announce what it changes:
+        a feed that keeps dropping may never be down, nor back, at one of run()'s checks."""
         now = self._clock()
         health = status["health"].get("beam")
         feed = OK if health == "connected" else FEED_DOWN if health in FEED_DOWN_HEALTH else "neither"
@@ -63,6 +64,7 @@ class Watch:
         if feed == FEED_DOWN and self._feed_down is None:
             self._feed_down = now, time.time()
         self._heard_at, self._stale = now, STALE_INTERVALS * status["interval_s"]
+        self._check_safely()
 
     def _limit(self) -> float:
         return max(OFFLINE_AFTER, self._stale)
@@ -101,13 +103,19 @@ class Watch:
         logger.info(f"Announced the monitor's state: {state}")
         self._on_notification(notification)
 
+    def _check_safely(self) -> None:
+        """An error, e.g. a locked database, is left to the next check: it mustn't
+        stop the later ones, nor refuse the status that has just come."""
+        try:
+            self.check()
+        except Exception:
+            logger.exception("Checking on the monitor failed")
+
     async def run(self) -> None:
+        """Check regularly too, for silence."""
         while True:
             await asyncio.sleep(CHECK_INTERVAL)
-            try:
-                self.check()
-            except Exception:  # e.g. a locked database; never let one stop the later checks
-                logger.exception("Checking on the monitor failed")
+            self._check_safely()
 
 
 def _when(ts: float) -> str:

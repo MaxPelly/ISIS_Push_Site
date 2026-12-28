@@ -17,54 +17,71 @@ from tests.helpers import make_config, payload, signed, status
 from tests.test_push import add_device
 
 TITLES = {OFFLINE: "Monitor offline", FEED_DOWN: "Monitor has no beam data", OK: "Monitor working again"}
+START = 1e6
 
 
 class Site:
-    """The watch and its store, checked every second as the clock moves on."""
+    """The watch and its store, checked every 30s as run() does while the clock
+    moves on by the second, the first time after `phase` seconds; or every
+    second, if that's None."""
 
-    def __init__(self, tmp_path):
-        self.path, self.config, self.now, self.sent = tmp_path / "push.db", make_config(tmp_path), 1e6, []
+    def __init__(self, tmp_path, phase=None):
+        self.path, self.config, self.now, self.sent = tmp_path / "push.db", make_config(tmp_path), START, []
+        self.phase, self.every = (0, 1) if phase is None else (phase, watch.CHECK_INTERVAL)
+        self.announced = []  # each state announced, and how many seconds after the start
         self.store = None
         self.restart()
+
+    def announce(self, notification):
+        self.sent.append(notification)
+        state = next(state for state, title in TITLES.items() if notification["title"] == title)
+        self.announced.append((state, self.now - START))
 
     def restart(self):
         if self.store:
             self.store.close()
         self.store = Store(self.path)
-        self.watch = Watch(self.config, self.store, self.sent.append, clock=lambda: self.now)
+        self.watch = Watch(self.config, self.store, self.announce, clock=lambda: self.now)
 
     def status(self, feed="connected", interval_s=30):
         """One status, and what's announced within a second of it."""
         health = {"mcr": "connected"} if feed is None else {"beam": feed, "mcr": "connected"}
         taken = parse_status(status(health=health, interval_s=interval_s))
         self.store._status, self.store._status_unsaved = (taken, self.now, self.now), True
+        before = len(self.announced)
         self.watch.heard(taken)
-        return self.wait(1)
+        self.wait(1)
+        return [state for state, _ in self.announced[before:]]
 
     def wait(self, seconds):
         """What's announced as time passes without a status."""
-        before = len(self.sent)
+        before = len(self.announced)
         for _ in range(int(seconds)):
             self.now += 1
-            self.watch.check()
-        return [next(state for state, title in TITLES.items() if n["title"] == title) for n in self.sent[before:]]
+            if (self.now - START) % self.every == self.phase:
+                self.watch.check()
+        return [state for state, _ in self.announced[before:]]
 
     def run(self, feed, seconds, every=10, interval_s=30):
         """What's announced over `seconds` of a status every so many, the first at once."""
         return [state for _ in range(seconds // every) for state in self.status(feed, interval_s) + self.wait(every - 1)]
 
 
-@pytest.fixture
-def site(tmp_path):
-    site = Site(tmp_path)
+@pytest.fixture(params=[0, 7, 19])
+def site(tmp_path, request):
+    site = Site(tmp_path, request.param)
     yield site
     site.store.close()
 
 
+# For a test of the exact second something's due without a status.
+every_second = pytest.mark.parametrize("site", [None], indirect=True)
+every_phase = pytest.mark.parametrize("site", range(30), indirect=True)
 DOWN = ["disconnected", "error", "reconnecting"]
 NEITHER = ["unknown", "starting", None]
 
 
+@every_second
 def test_offline_after_300s_and_one_all_clear(site):
     assert site.status() == []
     assert site.wait(298) == [] and site.wait(1) == [OFFLINE]
@@ -73,6 +90,7 @@ def test_offline_after_300s_and_one_all_clear(site):
     assert site.run("connected", 1000) == []
 
 
+@every_second
 def test_offline_waits_for_three_of_a_long_interval(site):
     site.status(interval_s=200)
     site.restart()  # which takes the interval from the status it kept
@@ -107,6 +125,24 @@ def test_a_feed_that_keeps_dropping_is_down(site):
     assert site.run("connected", 60) == [] and site.status() == [OK]
 
 
+@every_phase
+@pytest.mark.parametrize("down, up", [(5, 25), (10, 50)])
+def test_a_dropping_feed_is_announced_when_due_whenever_the_checks_fall(site, down, up):
+    for _ in range(20):
+        site.run("disconnected", down, 5)
+        site.run("connected", up, 5)
+    assert site.announced == [(FEED_DOWN, 300)]
+
+
+@every_phase
+def test_a_feed_that_drops_again_after_60s_is_back_when_due_whenever_the_checks_fall(site):
+    site.run("disconnected", 310, 5)
+    for _ in range(20):
+        site.run("connected", 65, 5)
+        site.run("disconnected", 5, 5)
+    assert site.announced == [(FEED_DOWN, 300), (OK, 370)]
+
+
 def test_a_feed_connected_for_60s_was_only_briefly_down(site):
     for _ in range(10):
         assert site.run("disconnected", 290) == [] and site.run("connected", 70) == []
@@ -138,6 +174,7 @@ def test_a_gap_breaks_the_connection(site):
     assert site.wait(80) == [] and site.run("connected", 60) == [] and site.status() == [OK]
 
 
+@every_second
 def test_silence_does_not_make_a_feed_down(site):
     site.run("disconnected", 290)
     assert site.wait(289) == [] and site.wait(1) == [OFFLINE]
@@ -173,14 +210,14 @@ def test_neither_up_nor_down_is_no_alert_and_no_all_clear_for_the_feed(site, fee
 @pytest.mark.parametrize("feed", NEITHER)
 def test_back_without_a_feed_is_an_all_clear_once_it_has_stayed_so(site, feed):
     site.status(feed)
-    assert site.wait(300) == [OFFLINE]
+    assert site.wait(330) == [OFFLINE]
     assert site.run(feed, 300) == [] and site.status(feed) == [OK]
     assert site.run(feed, 1000) == []
 
 
 def test_back_without_a_feed_isnt_judged_by_silence(site):
     site.status("unknown")
-    site.wait(300)
+    site.wait(330)
     site.run("unknown", 290)
     assert site.wait(200) == []
 
@@ -188,7 +225,7 @@ def test_back_without_a_feed_isnt_judged_by_silence(site):
 @pytest.mark.parametrize("feed", ["unknown", "connected"])
 def test_a_crash_looping_monitor_is_not_back(site, feed):
     site.status(feed)
-    site.wait(300)
+    site.wait(330)
     for _ in range(20):
         assert site.run(feed, 50) == [] and site.wait(80) == []  # a gap of 90s
     assert site.run("unknown", 10) == site.run("connected", 50) == site.run("unknown", 290) == []
@@ -196,14 +233,14 @@ def test_a_crash_looping_monitor_is_not_back(site, feed):
 
 def test_an_ordinary_wait_is_no_gap(site):
     site.status("unknown")
-    site.wait(300)
+    site.wait(330)
     assert site.run("unknown", 356, 89) == [] and site.status("unknown") == [OK]
 
 
 def test_back_with_a_long_interval_is_an_all_clear(site):
     """The gap that starts again is 3 of the monitor's own intervals."""
     site.status("unknown", 200)
-    assert site.wait(600) == [OFFLINE]
+    assert site.wait(630) == [OFFLINE]
     assert site.run("unknown", 400, 200, 200) == [] and site.status("unknown", 200) == [OK]
 
 
@@ -224,14 +261,14 @@ def test_back_with_the_feed_down_is_never_an_all_clear(site, before):
 
 def test_back_with_the_feed_down_then_unknown_is_no_all_clear(site):
     site.status()
-    site.wait(300)
+    site.wait(330)
     assert site.status("disconnected") == site.run("unknown", 1000) == []
     assert site.run("connected", 400) == [OK]
 
 
 def test_back_starting_then_connected_is_one_all_clear(site):
     site.status()
-    site.wait(300)
+    site.wait(330)
     assert site.run("unknown", 20) == site.run("connected", 60) == []
     assert site.run("connected", 400) == [OK]
 
@@ -242,6 +279,7 @@ def test_no_status_ever_is_no_alert(site):
     assert site.wait(5000) == []
 
 
+@every_second
 def test_a_restart_while_ok(site):
     site.status()
     site.wait(200)
@@ -260,7 +298,7 @@ def test_a_restart_counts_the_feed_from_the_next_status(site):
 @pytest.mark.parametrize("feed, seconds", [("connected", 60), ("unknown", 300)])
 def test_a_restart_while_offline(site, feed, seconds):
     site.status()
-    site.wait(300)
+    site.wait(330)
     site.restart()
     assert site.wait(1000) == []
     site.restart()
@@ -277,6 +315,7 @@ def test_a_restart_while_the_feed_is_down(site):
     assert site.run("connected", 1000) == []
 
 
+@every_second
 def test_a_restart_while_the_feed_is_down_then_silence(site):
     site.run("disconnected", 310)
     site.restart()
@@ -286,7 +325,7 @@ def test_a_restart_while_the_feed_is_down_then_silence(site):
 def test_what_the_notifications_say(site, monkeypatch):
     monkeypatch.setattr(watch, "_when", lambda ts: f"<{ts:.0f}>")
     site.status()
-    site.wait(300)
+    site.wait(330)
     monkeypatch.setattr(watch.time, "time", lambda: 5.0)  # when the feed is first down
     site.run("disconnected", 310)
     site.run("connected", 70)
@@ -304,12 +343,28 @@ def test_the_time_names_its_zone():
     assert watch._when(0).startswith(("01 Jan", "31 Dec")) and len(watch._when(0).split()) == 4
 
 
+@every_second
 def test_a_notification_that_cant_be_stored_is_tried_again(site):
     site.status()
     with patch.object(site.store, "add_notification", side_effect=sqlite3.OperationalError("locked")):
         with pytest.raises(sqlite3.OperationalError):
             site.wait(300)
     assert site.sent == [] and site.wait(1) == [OFFLINE]
+
+
+async def test_a_status_is_accepted_though_its_alert_cant_be_stored_yet(site, aiohttp_client, caplog, monkeypatch):
+    monkeypatch.setattr("push_site.app.over_ingest_socket", lambda request: True)  # the test client talks TCP
+    app = create_app(site.config, site.store, site.announce, "BPublicKey")
+    app[WATCH] = site.watch
+    client = await aiohttp_client(app)
+    assert site.run("disconnected", 300) == []
+    first, second = (signed(status(health={"beam": "disconnected"}, generated_at=f"2026-10-13T10:32:{s}+00:00"))
+                     for s in (30, 35))
+    with patch.object(site.store, "add_notification", side_effect=sqlite3.OperationalError("locked")):
+        assert (await client.post("/ingest/status", **first)).status == 204
+    assert site.sent == [] and "Checking on the monitor failed" in caplog.text
+    assert (await client.post("/ingest/status", **second)).status == 204
+    assert site.announced == [(FEED_DOWN, 300)]
 
 
 def test_the_state_and_its_notification_are_saved_together(site):

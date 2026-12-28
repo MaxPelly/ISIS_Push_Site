@@ -218,8 +218,8 @@ Values the monitor couldn't read, e.g. while a PV or an instrument's IOC is down
 The site sends its own notifications, under the topic "Monitor problems", when the monitor can't send any:
 
 - **Monitor offline:** no status has come for 5 minutes, or for 3 of the monitor's update intervals if that's longer. (The Status section says so sooner, after the 3 intervals.)
-- **Monitor has no beam data:** its status still comes, but its beam and instrument data has been down for 5 minutes (or the time above, if that's longer). A connection that keeps dropping counts as down until it has held for a minute.
-- **Monitor working again:** one all-clear, once the monitor has been back with its beam data for a minute. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead. A monitor with no beam data source set gets its all-clear after 5 minutes of steady statuses.
+- **Monitor has no beam data:** its status still comes, but its beam and instrument data has been down for 5 minutes (or the time above, if that's longer). A connection that keeps dropping counts as down until it has held for a minute, and is announced when it's next down.
+- **Monitor working again:** one all-clear, once the monitor has been back with its beam data for a minute, its statuses coming without a gap of 3 of its update intervals. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead. A monitor with no beam data source set, once announced as offline, gets its all-clear after 5 minutes of such statuses.
 
 Each is sent once, within about 30 seconds of being due. The site keeps the last one it announced in its database, so restarting it doesn't repeat an alert or lose the all-clear, and it counts the 5 minutes from its own start at the earliest. It says nothing until the monitor has sent its first status.
 
