@@ -18,19 +18,25 @@ USAGE
 esac
 
 # ssh sends one string, which the server's shell parses again, so each argument
-# goes in single quotes, where only a single quote is special: it becomes '\''.
-# That holds for bash, dash and zsh, but not fish or csh.
+# goes in single quotes. A single quote can't be written inside them, and fish
+# treats a backslash there as special, so each of those goes in double quotes
+# instead: '"'"' and '"\\"'. bash, dash, zsh and fish all read that the same way.
 remote=isis-push
 add() {
     rest=$1
     quoted=
     while :; do
+        plain=${rest%%[\'\\]*}
+        quoted=$quoted$plain
+        rest=${rest#"$plain"}
         case $rest in
-            *\'*) quoted=$quoted${rest%%\'*}"'\\''"; rest=${rest#*\'} ;;
+            \'*) quoted=$quoted"'\"'\"'" ;;
+            \\*) quoted=$quoted"'\"\\\\\"'" ;;
             *) break ;;
         esac
+        rest=${rest#?}
     done
-    remote="$remote '$quoted$rest'"
+    remote="$remote '$quoted'"
 }
 
 find_label=

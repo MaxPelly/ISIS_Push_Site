@@ -30,8 +30,8 @@ jobs:
       run: |
         pip install --require-hashes --only-binary :all: -r requirements-dev.txt
         pip install --no-deps --no-build-isolation -e .
-    - name: Install busybox, for iSH's shell
-      run: command -v busybox || { sudo apt-get update && sudo apt-get install -y busybox; }
+    - name: Install busybox, for iSH's shell, and fish
+      run: command -v busybox && command -v fish || { sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y busybox fish; }
     - name: Lint
       run: ruff check .
     - name: Test

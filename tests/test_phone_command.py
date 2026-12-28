@@ -7,21 +7,26 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).parents[1] / "deploy" / "isis"
+# The phone's shell and the server's. fish reads quotes in its own way.
+SHELLS = [("dash", "dash"), ("busybox ash", "busybox ash"), ("bash", "bash"), ("dash", "fish --no-config")]
 # On CI a missing shell fails its tests, so none is silently left out.
-SHELLS = [shell for shell in ("dash", "busybox ash", "bash") if "CI" in os.environ or shutil.which(shell.split()[0])]
+if "CI" not in os.environ:
+    SHELLS = [pair for pair in SHELLS if all(shutil.which(shell.split()[0]) for shell in pair)]
 LABELS = [
-    "Alex's phone", "'", "''a'", "$(id)", "`id`", "$HOME", "a; id", "a && id | id > f", '"', '"$(id)"', "\\", "\\\\", "\\'", "a\\n\\",
+    "Alex's phone", "'", "''a'", "$(id)", "`id`", "$HOME", "a; id", "a && id | id > f", '"', '"$(id)"', "\\", "\\\\", "\\'", "'\\", "a\\n\\",
+    r"a'\b\\'c''\'d\\\e",
     "*", "~", "!!", "#1", "-", "-x", "--uses", "--label=a", "  two  spaces ", "\ttab", "Zoë 📱", "it’s",
 ]
 
 
-@pytest.fixture(params=SHELLS)
+@pytest.fixture(params=SHELLS, ids=" to ".join)
 def isis(request, tmp_path):
     """Runs the script. Its result has the host and arguments that arrived, or
     None for each if it never connected."""
+    phone, server = request.param
     stubs = {
         # As ssh and sshd do: join the arguments and give them to the user's shell.
-        "ssh": f'[ "$1" = -t ] || exit 99\nprintf %s "$2" > "$OUT/host"\nshift 2\nexec {request.param} -c "$*"',
+        "ssh": f'[ "$1" = -t ] || exit 99\nprintf %s "$2" > "$OUT/host"\nshift 2\nexec {server} -c "$*"',
         "isis-push": 'printf "%s\\0" "$@" > "$OUT/args"\nexit "${STATUS:-0}"',
     }
     (tmp_path / "bin").mkdir()
@@ -32,7 +37,7 @@ def isis(request, tmp_path):
     env |= {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "OUT": str(tmp_path)}
 
     def run(*args, typed="", **extra):
-        result = subprocess.run([*request.param.split(), str(SCRIPT), *args], input=typed.encode(), env=env | extra,
+        result = subprocess.run([*phone.split(), str(SCRIPT), *args], input=typed.encode(), env=env | extra,
                                 cwd=tmp_path, capture_output=True, timeout=10)
         host, sent = tmp_path / "host", tmp_path / "args"
         result.host = host.read_text() if host.exists() else None
