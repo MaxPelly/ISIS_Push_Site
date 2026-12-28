@@ -15,7 +15,13 @@ from py_vapid import Vapid02
 from pywebpush import WebPushException, webpush_async
 
 from push_site.config import ConfigError
-from push_site.prefs import BASE_TOPICS, URGENCIES, URGENT_SEVERITIES, wants
+from push_site.prefs import (
+    BASE_TOPICS,
+    MONITOR_TOPIC,
+    URGENCIES,
+    URGENT_SEVERITIES,
+    wants,
+)
 from push_site.storage import Store
 
 logger = logging.getLogger(__name__)
@@ -81,6 +87,8 @@ def push_payload(notification: dict) -> str:
 
 
 BEAM_TOPICS = BASE_TOPICS[:3]  # TS1, TS2, Muons
+# Each of these notifications gives its topic's state, so only the newest matters.
+STATE_TOPICS = (*BEAM_TOPICS, MONITOR_TOPIC)
 
 
 def push_urgency(notification: dict) -> str:
@@ -95,6 +103,16 @@ def push_urgency(notification: dict) -> str:
             or (notification["topic"] in BEAM_TOPICS and " off → " in notification["title"])):
         return "high"
     return "normal"
+
+
+def push_headers(notification: dict) -> dict:
+    """With a Topic (RFC 8030, section 5.4) for a state, so a newer push
+    replaces one still waiting for an offline phone. It may only be up to 32
+    letters, digits, "-" and "_", as each of STATE_TOPICS is."""
+    headers = {"Urgency": push_urgency(notification)}
+    if notification["topic"] in STATE_TOPICS:
+        headers["Topic"] = notification["topic"]
+    return headers
 
 
 class Pusher:
@@ -139,10 +157,10 @@ class Pusher:
         if not targets:
             return
         data = push_payload(notification)
-        urgency = push_urgency(notification)
+        headers = push_headers(notification)
         semaphore = asyncio.Semaphore(CONCURRENCY)
         results = await asyncio.gather(
-            *(self._send(session, semaphore, t, data, urgency) for t in targets), return_exceptions=True
+            *(self._send(session, semaphore, t, data, headers) for t in targets), return_exceptions=True
         )
         refusals = [r for r in results if isinstance(r, int)]
         if site_fault := _site_fault_status(refusals, len(targets)):
@@ -163,14 +181,14 @@ class Pusher:
             logger.warning(f"Skipping device {target['device_id']}: unusable preferences ({exc!r})")
             return False
 
-    async def _post(self, session, target: dict, data: str, urgency: str) -> None:
+    async def _post(self, session, target: dict, data: str, headers: dict) -> None:
         await webpush_async(
             {"endpoint": target["endpoint"], "keys": {"p256dh": target["p256dh"], "auth": target["auth"]}},
             data,
             vapid_private_key=self.vapid,
             vapid_claims={"sub": self.subject},  # a fresh dict: webpush_async adds this endpoint's aud
             ttl=TTL,
-            headers={"Urgency": urgency},
+            headers=dict(headers),  # each its own, as webpush_async may add to them
             aiohttp_session=session,
             timeout=SEND_TIMEOUT,
         )
@@ -183,7 +201,7 @@ class Pusher:
                              "text": "Notifications work on this device.", "severity": "info"})
         try:
             async with aiohttp.ClientSession() as session:
-                await self._post(session, target, data, "high")
+                await self._post(session, target, data, {"Urgency": "high"})
         except WebPushException as exc:
             if exc.response is None:
                 return type(exc).__name__
@@ -197,18 +215,18 @@ class Pusher:
             return type(exc).__name__
         return None
 
-    async def _send(self, session, semaphore, target: dict, data: str, urgency: str) -> Optional[int]:
+    async def _send(self, session, semaphore, target: dict, data: str, headers: dict) -> Optional[int]:
         """Push to one device: the HTTP status if the push service refused it."""
         async with semaphore:
             try:
-                await self._post(session, target, data, urgency)
+                await self._post(session, target, data, headers)
                 self._refusals.pop(target["endpoint"], None)
                 self._site_fault = None
             except WebPushException as exc:
                 if exc.response is not None:
                     return exc.response.status
                 logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
-            except (aiohttp.ClientError, TimeoutError) as exc:
+            except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:  # as in send_test
                 logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
         return None
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -60,7 +61,7 @@ async def test_fan_out_sends_only_to_matching_devices(store, vapid):
     send.assert_awaited_once()
     args, kwargs = send.await_args
     assert args[0]["endpoint"] == "https://fcm.googleapis.com/a"
-    assert kwargs["headers"] == {"Urgency": "high"}  # attention
+    assert kwargs["headers"] == {"Urgency": "high", "Topic": "TS1"}  # attention
     assert kwargs["vapid_claims"] == {"sub": SUBJECT}
     assert kwargs["timeout"] == push.SEND_TIMEOUT and kwargs["ttl"] == push.TTL
 
@@ -73,7 +74,7 @@ async def test_each_push_gets_its_own_claims(store, vapid):
         await pusher.fan_out(MagicMock(), notification(severity="info"))
     claims = [c.kwargs["vapid_claims"] for c in send.await_args_list]
     assert len(claims) == 2 and claims[0] is not claims[1]
-    assert send.await_args.kwargs["headers"] == {"Urgency": "normal"}
+    assert send.await_args.kwargs["headers"] == {"Urgency": "normal", "Topic": "TS1"}
 
 
 async def test_one_devices_bad_prefs_dont_stop_the_others(store, vapid, caplog):
@@ -178,14 +179,15 @@ async def test_a_site_fault_isnt_held_against_a_lone_subscriber(store, vapid):
     assert pusher._refusals == {"https://fcm.googleapis.com/a": 1}
 
 
-async def test_network_errors_are_logged_and_other_devices_still_get_theirs(store, vapid, caplog):
+@pytest.mark.parametrize("error", [aiohttp.ClientConnectionError("secret"), UnicodeError("label too long: secret")])
+async def test_network_errors_are_logged_and_other_devices_still_get_theirs(store, vapid, caplog, error):
     for name in "ab":
         add_device(store, f"https://fcm.googleapis.com/{name}")
-    send = AsyncMock(side_effect=[aiohttp.ClientConnectionError("refused"), None])
+    send = AsyncMock(side_effect=[error, None])
     with patch.object(push, "webpush_async", new=send):
         await Pusher(store, vapid, SUBJECT).fan_out(MagicMock(), notification())
     assert send.await_count == 2
-    assert "failed: ClientConnectionError" in caplog.text
+    assert f"failed: {type(error).__name__}" in caplog.text and "secret" not in caplog.text
 
 
 def test_subject_is_checked_up_front(store, vapid):
@@ -246,7 +248,7 @@ async def test_real_push_is_encrypted_for_the_browser(store, vapid, aiohttp_serv
     (headers, body), = requests
     assert headers["Content-Encoding"] == "aes128gcm"
     assert headers["Authorization"].startswith("vapid t=")
-    assert (headers["TTL"], headers["Urgency"]) == (str(push.TTL), "high")
+    assert (headers["TTL"], headers["Urgency"], headers["Topic"]) == (str(push.TTL), "high", "TS1")
     plain = http_ece.decrypt(body, private_key=browser_key, auth_secret=auth, version="aes128gcm")
     assert json.loads(plain)["title"] == "🔴 TS1 ⬇️ high → off"
 
@@ -282,6 +284,16 @@ async def test_ingested_notifications_are_pushed(tmp_path, aiohttp_client, vapid
 ])
 def test_push_urgency(overrides, urgency):
     assert push.push_urgency(notification(**overrides)) == urgency
+
+
+@pytest.mark.parametrize("topic, header", [
+    ("TS1", "TS1"), ("TS2", "TS2"), ("Muons", "Muons"), ("Monitor", "Monitor"),
+    ("MCR", None), ("Summary", None), ("PEARL", None), ("", None),
+])
+def test_only_a_state_has_a_topic_header(topic, header):
+    headers = push.push_headers(notification(topic=topic))
+    assert headers.get("Topic") == header
+    assert header is None or re.fullmatch(r"[A-Za-z0-9_-]{1,32}", header)  # as RFC 8030 has it
 
 
 def test_the_monitors_own_urgency_comes_first():

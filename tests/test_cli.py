@@ -43,7 +43,7 @@ def test_invite_devices_and_revoke(ini, tmp_path, capsys):
     store.close()
 
     main(["devices", str(ini)])
-    assert "   1  Max's phone #1  (push off, 5 topics, added " in capsys.readouterr().out
+    assert "   1  Max's phone #1  (push off, 6 topics, added " in capsys.readouterr().out
     with pytest.raises(SystemExit, match="is \"Max's phone #1\", not 'Other'; it wasn't revoked"):
         main(["revoke", str(ini), "1", "--label", "Other"])
     main(["revoke", str(ini), "1", "--label", "Max's phone #1"])
@@ -149,7 +149,7 @@ def test_devices_shows_each_ones_own_push_and_topics(ini, tmp_path, capsys):
     main(["devices", str(ini)])
     out = capsys.readouterr().out
     assert re.findall(r"^ +(\d)  \w  \((push \w+, \d topics?), ", out, re.M) == [
-        ("1", "push off, 5 topics"), ("2", "push on, 5 topics"), ("3", "push off, 1 topic")]
+        ("1", "push off, 6 topics"), ("2", "push on, 6 topics"), ("3", "push off, 1 topic")]
     assert "fcm" not in out
 
 
@@ -199,7 +199,7 @@ def test_test_push(ini, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("label", ["", " ", "a\nb", "a\x1b[2J", "a\u2028b", "a\udcff", "a" * 101,
-                                   *(f"a{c}b" for c in "\u061c\u200e\u200f\u202a\u202e\u2066\u2069")])
+                                   *(f"a{chr(c)}b" for c in (0x61c, 0x200e, 0x200f, *range(0x202a, 0x202f), *range(0x2066, 0x206a)))])
 def test_labels_are_one_short_line_of_text(ini, capsys, label):
     with pytest.raises(SystemExit):
         main(["invite", str(ini), "--label", label])

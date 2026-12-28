@@ -21,16 +21,24 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from push_site import __version__
 from push_site.config import Config
-from push_site.prefs import BASE_TOPICS, KIND_COUNT, URGENCIES, parse_prefs, topic_info
+from push_site.prefs import (
+    BASE_TOPICS,
+    KIND_COUNT,
+    MONITOR_TOPIC,
+    URGENCIES,
+    parse_prefs,
+    parse_topics,
+    topic_info,
+)
 from push_site.status import parse_status
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
+from push_site.watch import STALE_INTERVALS, Watch
 
 logger = logging.getLogger(__name__)
 
 # Every request this site accepts is small; MCR news text is the largest
 # thing the monitor sends.
 MAX_BODY = 64 * 1024
-STALE_INTERVALS = 3  # a status this many of its intervals old says the monitor's offline
 MAX_CLOCK_SKEW = 60  # seconds an ingest request's X-Timestamp may be off by
 SEVERITIES = ("info", "good", "warning", "attention")
 _ID_RE = re.compile(r"[0-9a-f-]{1,64}")  # the monitor sends uuid4s; ids also end up in URLs
@@ -70,6 +78,7 @@ STORE = web.AppKey("store", Store)
 # Called with each newly stored notification (fan-out to push subscribers);
 # it must not block or raise, since the notification is already stored.
 ON_NOTIFICATION = web.AppKey("on_notification", Callable[[dict], None])
+WATCH = web.AppKey("watch", Watch)
 # The last status rejection warned of, so a monitor resending the same bad status every few seconds warns once.
 STATUS_REJECTED = web.AppKey("status_rejected", dict)
 # How many refused invites aren't logged yet, and the timer until they may be: anyone can send them, so
@@ -91,7 +100,7 @@ def parse_notification(data: object) -> dict:
         if not isinstance(value, str):
             raise ValueError(f"bad {key}")
         n[key] = value
-    if len(n["topic"]) > MAX_TOPIC_LENGTH:
+    if len(n["topic"]) > MAX_TOPIC_LENGTH or n["topic"] == MONITOR_TOPIC:  # which only the site itself sends
         raise ValueError("bad topic")
     n["severity"] = data.get("severity")
     if n["severity"] not in SEVERITIES:
@@ -185,6 +194,7 @@ async def ingest_status(request: web.Request) -> web.Response:
     if not request.app[STORE].set_status(status):
         logger.debug("Ignored a status no newer than the one kept")
         raise web.HTTPConflict()
+    request.app[WATCH].heard(status)
     return web.Response(status=204)
 
 
@@ -329,7 +339,8 @@ def push_endpoint_ok(endpoint: object) -> bool:
     except ValueError:
         return False
     host = url.hostname or ""
-    return (url.scheme == "https" and bool(_HOST_RE.fullmatch(host)) and "@" not in url.netloc and port in (None, 443)
+    return (url.scheme == "https" and bool(_HOST_RE.fullmatch(host)) and "@" not in url.netloc
+            and port in (None, 443) and not url.netloc.endswith(":")
             and any(host == h or (h.startswith(".") and host.endswith(h)) for h in PUSH_SERVICE_HOSTS))
 
 
@@ -378,11 +389,16 @@ async def get_prefs(request: web.Request, device_id: int) -> web.Response:
 
 @signed_in
 async def put_prefs(request: web.Request, device_id: int) -> web.Response:
+    """Save the preferences, and with them `offered`, the topics the page showed."""
+    data, store = await _json_object(request), request.app[STORE]
     try:
-        prefs = parse_prefs(await _json_object(request))
+        prefs, offered = parse_prefs(data), parse_topics(data.get("offered", []), "offered topics")
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
-    request.app[STORE].set_prefs(device_id, prefs)
+    if MONITOR_TOPIC not in offered:  # e.g. a page open since 2.1.0: the device didn't choose, so it's kept as it was
+        kept = {MONITOR_TOPIC}.intersection(store.prefs(device_id)["topics"])
+        prefs["topics"] = sorted({*prefs["topics"]} - {MONITOR_TOPIC} | kept)
+    store.set_prefs(device_id, prefs)
     return web.Response(status=204)
 
 
@@ -444,6 +460,7 @@ def create_app(config: Config, store: Store, on_notification: Callable[[dict], N
     # TTL overriding no-cache) can keep serving the old ones.
     assets = hashlib.sha256(b"".join((STATIC / name).read_bytes() for name in ("app.js", "app.css")))
     app[INDEX] = (STATIC / "index.html").read_text().replace("{{assets}}", assets.hexdigest()[:12])
+    app[WATCH] = Watch(config, store, on_notification)
     app[STATUS_REJECTED] = {}
     app[INVITES_REFUSED] = {"count": 0, "timer": None}
     app.on_cleanup.append(_log_last_refused_invites)

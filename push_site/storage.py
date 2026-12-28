@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 MIGRATIONS = (
     # How many devices have joined with an invite, to number them.
     "ALTER TABLE invites ADD COLUMN redeemed INTEGER NOT NULL DEFAULT 0",
+    # The state of the monitor last announced (see watch.py).
+    "CREATE TABLE monitor_state (id INTEGER PRIMARY KEY CHECK (id = 1), announced TEXT NOT NULL)",
+    # Every device starts with the Monitor topic on, as new ones do.
+    "UPDATE devices SET prefs = json_insert(prefs, '$.topics[#]', 'Monitor') "
+    "WHERE NOT EXISTS (SELECT 1 FROM json_each(prefs, '$.topics') WHERE value = 'Monitor')",
 )
 
 STATUS_SAVE_INTERVAL = 60  # seconds: the newest status is written at most this often (and on close)
@@ -133,10 +138,11 @@ class Store:
             self.db.close()
 
     def add_notification(self, notification: dict, per_kind: int, max_days: float,
-                         now: Optional[float] = None) -> bool:
+                         now: Optional[float] = None, monitor_state: Optional[str] = None) -> bool:
         """Store a notification and prune the feed to the newest `per_kind`
         of each kind, none older than `max_days`. False if one with the same
-        id was already stored (a retry or replay)."""
+        id was already stored (a retry or replay). With the `monitor_state`
+        it announces, if it does, saved in the same transaction."""
         now = time.time() if now is None else now
         with self.db:
             inserted = self.db.execute(
@@ -154,7 +160,14 @@ class Store:
                 self.db.execute("INSERT OR REPLACE INTO topics (name, last_seen) VALUES (?, ?)",
                                 (notification["topic"], now))
                 self.db.execute("DELETE FROM topics WHERE last_seen < ?", (now - TOPIC_RETENTION,))
+            if monitor_state:
+                self.db.execute("INSERT OR REPLACE INTO monitor_state (id, announced) VALUES (1, ?)", (monitor_state,))
         return inserted
+
+    def monitor_state(self) -> str:
+        """The state of the monitor last announced; "ok" before the first."""
+        row = self.db.execute("SELECT announced FROM monitor_state").fetchone()
+        return row["announced"] if row else "ok"
 
     def feed(self, limit: int) -> List[dict]:
         """The newest `limit` notifications, newest first."""

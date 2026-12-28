@@ -35,10 +35,11 @@ def test_feed_keeps_the_newest_of_each_kind(store):
     sent = [("mcr", "MCR"), ("sum", "Summary"), ("pearl", "PEARL"), ("wish", "WISH")]
     sent += [(f"beam{i}", ("TS1", "TS2", "Muons")[i % 3]) for i in range(10)]
     sent += [("mcr2", "MCR"), ("mcr3", "MCR")]
+    sent.insert(0, ("monitor", "Monitor"))
     for i, (id_, topic) in enumerate(sent):
         store.add_notification({"id": id_, "topic": topic}, per_kind=2, max_days=7, now=i)
     # TS1, TS2 and Muons share the beam kind; instruments share the experiment kind.
-    assert [n["id"] for n in store.feed(100)] == ["mcr3", "mcr2", "beam9", "beam8", "wish", "pearl", "sum"]
+    assert [n["id"] for n in store.feed(100)] == ["mcr3", "mcr2", "beam9", "beam8", "wish", "pearl", "sum", "monitor"]
 
 
 def test_invite_redeems_for_its_uses_then_stops(store):
@@ -221,6 +222,29 @@ def test_an_old_database_is_migrated_once_keeping_its_data(tmp_path):
     store = Store(path)
     store.redeem_invite("token")
     assert [d["label"] for d in store.devices()] == ["Group A #1"]
+    store.close()
+
+
+def test_devices_from_2_1_0_get_the_monitor_topic_once(tmp_path, monkeypatch):
+    path = tmp_path / "push.db"
+    monkeypatch.setattr(storage, "MIGRATIONS", MIGRATIONS[:1])
+    store = Store(path)
+    quiet = {"start": "22:00", "end": "07:00", "timezone": "Europe/London", "warnings_only": True}
+    before = [{"topics": ["MCR", "TS1"], "quiet": quiet}, {"topics": [], "quiet": None},
+              {"topics": ["Monitor", "TS1"], "quiet": None}]
+    for prefs in before:
+        token = store.redeem_invite(store.create_invite("a", uses=1, ttl=60))
+        store.set_prefs(store.device_for_token(token), prefs)
+    store.close()
+    monkeypatch.setattr(storage, "MIGRATIONS", MIGRATIONS)
+    store = Store(path)
+    assert [store.prefs(i) for i in (1, 2, 3)] == [
+        {"topics": ["MCR", "TS1", "Monitor"], "quiet": quiet}, {"topics": ["Monitor"], "quiet": None}, before[2]]
+    assert store.monitor_state() == "ok"
+    store.set_prefs(1, before[0])  # switched off
+    store.close()
+    store = Store(path)
+    assert store.prefs(1) == before[0]
     store.close()
 
 

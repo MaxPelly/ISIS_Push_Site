@@ -19,7 +19,7 @@ from pathlib import Path
 from aiohttp import web
 
 from push_site import __version__
-from push_site.app import create_app
+from push_site.app import WATCH, create_app
 from push_site.config import ConfigError, load_config, read_ingest_secret
 from push_site.push import Pusher, generate_vapid_key, load_vapid_key, public_key
 from push_site.storage import INVITE_ID_LENGTH, Store
@@ -30,17 +30,19 @@ BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def build_app(config, store: Store) -> web.Application:
-    """The app with its push worker running alongside it."""
+    """The app with its push worker and its watch on the monitor running alongside it."""
     vapid = load_vapid_key(Path(config.vapid_key_file))
     pusher = Pusher(store, vapid, config.vapid_subject)
     app = create_app(config, store, pusher.enqueue, public_key(vapid))
 
-    async def run_pusher(app):
-        task = asyncio.create_task(pusher.run())  # catches and logs every error itself
+    async def run_tasks(app):
+        # Each catches and logs every error itself.
+        tasks = [asyncio.create_task(pusher.run()), asyncio.create_task(app[WATCH].run())]
         yield
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-    app.cleanup_ctx.append(run_pusher)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    app.cleanup_ctx.append(run_tasks)
     return app
 
 
