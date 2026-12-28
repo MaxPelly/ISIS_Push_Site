@@ -329,7 +329,8 @@ def push_endpoint_ok(endpoint: object) -> bool:
     except ValueError:
         return False
     host = url.hostname or ""
-    return (url.scheme == "https" and bool(_HOST_RE.fullmatch(host)) and "@" not in url.netloc and port in (None, 443)
+    return (url.scheme == "https" and bool(_HOST_RE.fullmatch(host)) and "@" not in url.netloc
+            and port in (None, 443) and not url.netloc.endswith(":")
             and any(host == h or (h.startswith(".") and host.endswith(h)) for h in PUSH_SERVICE_HOSTS))
 
 

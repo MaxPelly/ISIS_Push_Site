@@ -178,14 +178,15 @@ async def test_a_site_fault_isnt_held_against_a_lone_subscriber(store, vapid):
     assert pusher._refusals == {"https://fcm.googleapis.com/a": 1}
 
 
-async def test_network_errors_are_logged_and_other_devices_still_get_theirs(store, vapid, caplog):
+@pytest.mark.parametrize("error", [aiohttp.ClientConnectionError("secret"), UnicodeError("label too long: secret")])
+async def test_network_errors_are_logged_and_other_devices_still_get_theirs(store, vapid, caplog, error):
     for name in "ab":
         add_device(store, f"https://fcm.googleapis.com/{name}")
-    send = AsyncMock(side_effect=[aiohttp.ClientConnectionError("refused"), None])
+    send = AsyncMock(side_effect=[error, None])
     with patch.object(push, "webpush_async", new=send):
         await Pusher(store, vapid, SUBJECT).fan_out(MagicMock(), notification())
     assert send.await_count == 2
-    assert "failed: ClientConnectionError" in caplog.text
+    assert f"failed: {type(error).__name__}" in caplog.text and "secret" not in caplog.text
 
 
 def test_subject_is_checked_up_front(store, vapid):

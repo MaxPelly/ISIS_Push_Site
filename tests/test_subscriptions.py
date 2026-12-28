@@ -55,6 +55,7 @@ async def test_subscription_goes_with_its_device(site):
     ("https://fcm.googleapis.com:443/fcm/send/abc", True),
     ("http://fcm.googleapis.com/fcm/send/abc", False),
     ("https://fcm.googleapis.com:8443/x", False),
+    ("https://fcm.googleapis.com:/x", False),
     ("https://evilfcm.googleapis.com.example/x", False),
     ("https://push.apple.com.evil.example/x", False),
     ("https://evil.example/?h=.push.apple.com", False),

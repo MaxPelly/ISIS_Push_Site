@@ -208,7 +208,7 @@ class Pusher:
                 if exc.response is not None:
                     return exc.response.status
                 logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
-            except (aiohttp.ClientError, TimeoutError) as exc:
+            except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:  # as in send_test
                 logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
         return None
 

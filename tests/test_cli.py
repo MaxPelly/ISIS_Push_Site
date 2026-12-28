@@ -199,7 +199,7 @@ def test_test_push(ini, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("label", ["", " ", "a\nb", "a\x1b[2J", "a\u2028b", "a\udcff", "a" * 101,
-                                   *(f"a{c}b" for c in "\u061c\u200e\u200f\u202a\u202e\u2066\u2069")])
+                                   *(f"a{chr(c)}b" for c in (0x61c, 0x200e, 0x200f, *range(0x202a, 0x202f), *range(0x2066, 0x206a)))])
 def test_labels_are_one_short_line_of_text(ini, capsys, label):
     with pytest.raises(SystemExit):
         main(["invite", str(ini), "--label", label])

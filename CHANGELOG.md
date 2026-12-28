@@ -6,6 +6,7 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
+- A push to an endpoint whose host name can't be encoded is logged as a failure in one line, without the endpoint, and an endpoint with an empty port is refused.
 - `deploy/isis` runs the admin commands from a phone over SSH (e.g. Termux or iSH), and `isis invite` asks for the label, so an apostrophe needs no quoting. It's optional and changes nothing on the server: see "From a phone" in the README, which also covers a lost phone.
 
 ## [2.1.0] - 2026-12-28
