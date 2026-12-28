@@ -8,7 +8,7 @@ import pytest
 from aiohttp import web
 
 from push_site.__main__ import ingest_socket
-from push_site.app import create_app
+from push_site.app import create_app, parse_notification
 from push_site.config import ConfigError
 from tests.conftest import new_store
 from tests.helpers import make_config, payload, signed, status
@@ -75,6 +75,11 @@ async def test_ingest_is_only_answered_over_the_ingest_socket(tmp_path, empty_db
     finally:
         await runner.cleanup()
         store.close()
+
+
+@pytest.mark.parametrize("sent, kept", [("high", "high"), ("normal", "normal"), ("later", None), (5, None), (["high"], None)])
+def test_an_unknown_urgency_is_ignored_not_refused(sent, kept):
+    assert parse_notification(payload(urgency=sent)).get("urgency") == kept
 
 
 async def test_oversized_body_is_refused(site):

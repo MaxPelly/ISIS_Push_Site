@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import os
+import uuid
 from collections import Counter
 from pathlib import Path
 from typing import Optional
@@ -14,7 +15,7 @@ from py_vapid import Vapid02
 from pywebpush import WebPushException, webpush_async
 
 from push_site.config import ConfigError
-from push_site.prefs import BASE_TOPICS, URGENT_SEVERITIES, wants
+from push_site.prefs import BASE_TOPICS, URGENCIES, URGENT_SEVERITIES, wants
 from push_site.storage import Store
 
 logger = logging.getLogger(__name__)
@@ -85,8 +86,11 @@ BEAM_TOPICS = BASE_TOPICS[:3]  # TS1, TS2, Muons
 def push_urgency(notification: dict) -> str:
     """"high" wakes a sleeping phone at once; "normal" may wait for its next
     wake-up (e.g. Android's Doze). High for warnings and attention (e.g. a beam
-    going off), all MCR news, and a beam coming back on (the monitor titles a
-    beam change "<beam> <arrow> <from> → <to>")."""
+    going off), all MCR news, and a beam coming back on. The monitor may say
+    which it is (`urgency`); without that, a beam coming back on is known by its
+    title, "<beam> <arrow> <from> → <to>"."""
+    if notification.get("urgency") in URGENCIES:
+        return notification["urgency"]
     if (notification["severity"] in URGENT_SEVERITIES or notification["topic"] == "MCR"
             or (notification["topic"] in BEAM_TOPICS and " off → " in notification["title"])):
         return "high"
@@ -159,20 +163,45 @@ class Pusher:
             logger.warning(f"Skipping device {target['device_id']}: unusable preferences ({exc!r})")
             return False
 
+    async def _post(self, session, target: dict, data: str, urgency: str) -> None:
+        await webpush_async(
+            {"endpoint": target["endpoint"], "keys": {"p256dh": target["p256dh"], "auth": target["auth"]}},
+            data,
+            vapid_private_key=self.vapid,
+            vapid_claims={"sub": self.subject},  # a fresh dict: webpush_async adds this endpoint's aud
+            ttl=TTL,
+            headers={"Urgency": urgency},
+            aiohttp_session=session,
+            timeout=SEND_TIMEOUT,
+        )
+
+    async def send_test(self, target: dict) -> Optional[str]:
+        """Push a test notification to one device, whatever its preferences:
+        None if the push service took it, or else what went wrong."""
+        # Its own id each time: a repeated one would replace the last notification, perhaps silently.
+        data = push_payload({"id": str(uuid.uuid4()), "emoji": "🔔", "title": "Test notification",
+                             "text": "Notifications work on this device.", "severity": "info"})
+        try:
+            async with aiohttp.ClientSession() as session:
+                await self._post(session, target, data, "high")
+        except WebPushException as exc:
+            if exc.response is None:
+                return type(exc).__name__
+            status = exc.response.status
+            if status not in (404, 410):
+                return f"HTTP {status}"
+            self.store.delete_endpoint(target["endpoint"], target["device_id"])
+            return f"HTTP {status}: it has unsubscribed, so open the app on it and turn notifications on again"
+        # UnicodeError: a host that can't be IDNA-encoded. No message: it may hold the endpoint, which is a secret.
+        except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:
+            return type(exc).__name__
+        return None
+
     async def _send(self, session, semaphore, target: dict, data: str, urgency: str) -> Optional[int]:
         """Push to one device: the HTTP status if the push service refused it."""
         async with semaphore:
             try:
-                await webpush_async(
-                    {"endpoint": target["endpoint"], "keys": {"p256dh": target["p256dh"], "auth": target["auth"]}},
-                    data,
-                    vapid_private_key=self.vapid,
-                    vapid_claims={"sub": self.subject},  # a fresh dict: webpush_async adds this endpoint's aud
-                    ttl=TTL,
-                    headers={"Urgency": urgency},
-                    aiohttp_session=session,
-                    timeout=SEND_TIMEOUT,
-                )
+                await self._post(session, target, data, urgency)
                 self._refusals.pop(target["endpoint"], None)
                 self._site_fault = None
             except WebPushException as exc:

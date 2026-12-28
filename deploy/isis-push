@@ -1,9 +1,12 @@
 #!/bin/sh
 # The site's admin commands, run as the site's user from any directory and any
 # account that may sudo to it (root, a sudoer, or see deploy/isis-push.sudoers):
-#   isis-push invite --label "Alex's phone" [--uses N] [--days D]
+#   isis-push invite --label "Alex's phone" [--uses N] [--days D] [--link-only]
+#   isis-push invites
+#   isis-push cancel INVITE_ID
 #   isis-push devices
-#   isis-push revoke ID
+#   isis-push revoke ID [--label "Alex's phone"]
+#   isis-push test ID
 #   isis-push vapid            (once, before the site first starts)
 # For the README's layout as is; install it at /usr/local/bin/isis-push, the
 # path the sudoers rule names, owned by root and not writable by anyone else:
@@ -14,8 +17,8 @@ config=/etc/isis-push-site/push_site.ini
 user=isis-push
 
 case "${1:-}" in
-    invite|devices|revoke|vapid) ;;
-    *) echo "usage: isis-push invite|devices|revoke|vapid ... (add --help for a command's options)" >&2; exit 2 ;;
+    invite|invites|cancel|devices|revoke|test|vapid) ;;
+    *) echo "usage: isis-push invite|invites|cancel|devices|revoke|test|vapid ... (add --help for a command's options)" >&2; exit 2 ;;
 esac
 
 if [ "$(id -un)" != "$user" ]; then

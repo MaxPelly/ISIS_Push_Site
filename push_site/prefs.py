@@ -21,6 +21,7 @@ FEED_KINDS = {"TS1": "beam", "TS2": "beam", "Muons": "beam", "MCR": "mcr", "Summ
 OTHER_KIND = "experiment"
 KIND_COUNT = len({*FEED_KINDS.values(), OTHER_KIND})
 MAX_TOPICS = 200
+URGENCIES = ("normal", "high")  # Web Push urgencies the monitor may ask for
 URGENT_SEVERITIES = ("warning", "attention")  # still sent in quiet hours set to warnings_only
 
 

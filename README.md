@@ -135,11 +135,20 @@ Then, as root or any account that can use `sudo`:
 ```bash
 isis-push invite --label "Alex's phone"
 # --uses N lets N devices join with one link; --days D sets how long it's valid (default 7)
-isis-push devices
-isis-push revoke 3
+isis-push invites                # the links that can still be used, each with an id
+isis-push cancel 1a2b3c4d        # e.g. one sent to the wrong person
+isis-push devices                # with whether each has notifications on, and how many topics
+isis-push test 3                 # send device 3 a test notification
+isis-push revoke 3               # sign device 3 out
 ```
 
-To let accounts without full `sudo` (such as the monitor's user) run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint invite links, list and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`.
+- Devices that share a link are numbered in the order they join: `Group A #1`, `Group A #2`.
+- `invite --link-only` prints only the link, for a script to pass on.
+- `revoke 3 --label "Alex's phone"` revokes device 3 only if that's its label. A new device can be given a revoked one's id, so use it if your list of devices may be out of date.
+- `test` ignores the device's topics and quiet hours. It reports whether the push service took the notification, which isn't proof that the device showed it.
+- `journalctl -u isis-push-site` shows each device that joins, and at most once a minute (and when the site stops) how many invites were refused.
+
+To let accounts without full `sudo` (such as the monitor's user) run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`.
 
 The admin commands refuse to run as root, since files they created would then be unwritable by the site. The wrapper switches to `isis-push` first, so running it as root works.
 
@@ -160,6 +169,7 @@ The top of the app shows the monitor's latest status, from `/ingest/status` (bel
 - **Beams:** each one's power, current and since when, with its last 24h as a line coloured by power.
 - **Instruments:** each one's run number and state, title, and counts against its target as a progress bar (`≈` marks a target the monitor estimated).
 - **MCR news.**
+- **What the monitor can't read**, if it has lost the beam and instrument data or the MCR news. Its status still arrives then, so nothing else would show why there are no notifications.
 - **When it was updated**, in the device's time.
 
 Values the monitor couldn't read, e.g. while a PV or an instrument's IOC is down, show as `—`, a gap in the line, an indeterminate progress bar or the run state "unknown". If no status has come for 3 of the monitor's update intervals, the section is greyed out and says "Monitor offline since" the last one's arrival. If the site can't be reached, it's greyed out and says when it was last updated. Until the monitor sends its first status, it says "Nothing from the monitor yet."
@@ -183,11 +193,12 @@ The body is UTF-8 JSON, at most 64 KB:
   "url": "https://... or null", "url_label": "Open",
   "timestamp": "<ISO 8601> or null",
   "topic": "TS1 | TS2 | Muons | MCR | Summary | <instrument name>",
-  "monitor_version": "1.0.0"
+  "monitor_version": "1.0.0",
+  "urgency": "high | normal"
 }
 ```
 
-Only `v`, `id` and `severity` are required; missing text fields are empty and `facts` an empty list. `topic` is at most 64 characters, and `url` must be `http://` or `https://`. `monitor_version` is up to 32 letters, digits, `.`, `+` and `-`; the page footer shows the newest notification's. The site ignores unknown fields. A reply of 204 means the notification was accepted, including when its `id` was already seen. Other replies:
+Only `v`, `id` and `severity` are required; missing text fields are empty and `facts` an empty list. `topic` is at most 64 characters, and `url` must be `http://` or `https://`. `monitor_version` is up to 32 letters, digits, `.`, `+` and `-`. The site ignores unknown fields, and an `urgency` it doesn't know. A reply of 204 means the notification was accepted, including when its `id` was already seen. Other replies:
 
 - 400: a malformed payload
 - 401: a bad or stale signature
@@ -195,7 +206,7 @@ Only `v`, `id` and `severity` are required; missing text fields are empty and `f
 - 413: a body over 64 KB
 - 503: the database was busy (e.g. with an admin command); retry
 
-A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. Warnings and attention notifications are sent as high urgency, and a push service keeps trying an offline device for an hour. Tapping a push opens the app at that notification's feed entry.
+A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. It's sent with the `urgency` given, or without one as high urgency for warnings, attention, MCR news and a beam coming back on, and normal for the rest. A push service keeps trying an offline device for an hour. Tapping a push opens the app at that notification's feed entry.
 
 ## The status payload (version 1)
 
@@ -233,15 +244,19 @@ The code is in `push_site/`:
 | `__main__.py` | the command line |
 | `static/` | the web app |
 
+`tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
+
+A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database.
+
 ### Trying it in a browser
 
 The site doesn't work over plain `http://`, even on `localhost`. Chromium does keep `Secure` cookies such as the device cookie on `http://localhost`, but the API refuses any change whose `Origin` isn't `public_origin`, which must be `https://`, so joining fails. Run it behind HTTPS even locally, e.g. `caddy reverse-proxy --from localhost:8443 --to 127.0.0.1:8765` (Caddy signs `localhost` with its own local CA) with `public_origin = https://localhost:8443`. Phones won't trust that CA, so test on a phone against a real HTTPS name.
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_site/__init__.py` (`__version__`), which the page footer and `--version` show. To release:
+Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_site/__init__.py` (`__version__`), which `--version` and, once signed in, the page footer show. To release:
 
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and set `__version__` to `X.Y.Z`.
 2. Commit, then tag and push: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
 
-The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.
+The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, `sudo install -m 755 /opt/isis-push-site/deploy/isis-push /usr/local/bin/isis-push` as in its step 4 (if you edited the wrapper's paths, edit them again), and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.

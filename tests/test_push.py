@@ -13,6 +13,7 @@ from py_vapid import Vapid02
 from pywebpush import WebPushException
 
 from push_site import push
+from push_site.app import parse_notification
 from push_site.config import ConfigError
 from push_site.push import Pusher, push_payload
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
@@ -281,3 +282,38 @@ async def test_ingested_notifications_are_pushed(tmp_path, aiohttp_client, vapid
 ])
 def test_push_urgency(overrides, urgency):
     assert push.push_urgency(notification(**overrides)) == urgency
+
+
+def test_the_monitors_own_urgency_comes_first():
+    assert push.push_urgency(notification(severity="attention", urgency="normal")) == "normal"
+    assert push.push_urgency(notification(severity="info", title="x", urgency="high")) == "high"
+
+
+@pytest.mark.parametrize("failure, error", [
+    (None, None),
+    (WebPushException("gone", response=MagicMock(status=410)), "HTTP 410: it has unsubscribed"),
+    (WebPushException("not found", response=MagicMock(status=404)), "HTTP 404: it has unsubscribed"),
+    (WebPushException("bad key", response=MagicMock(status=403)), "HTTP 403"),
+    (WebPushException("secret"), "WebPushException"),
+    (aiohttp.ClientConnectionError("https://fcm.googleapis.com/secret"), "ClientConnectionError"),
+    (UnicodeError("label too long: secret"), "UnicodeError"),
+])
+async def test_a_test_push_reports_what_happened(store, vapid, failure, error):
+    add_device(store, "https://fcm.googleapis.com/a", topics=[])  # sent whatever its topics
+    with patch.object(push, "webpush_async", new=AsyncMock(side_effect=failure)) as send:
+        result = await Pusher(store, vapid, SUBJECT).send_test(store.push_targets()[0])
+    assert json.loads(send.await_args.args[1])["title"] == "🔔 Test notification"
+    assert send.await_args.kwargs["headers"] == {"Urgency": "high"}
+    assert result == error if error is None else result.startswith(error) and "secret" not in result
+    assert bool(store.push_targets()) == ("unsubscribed" not in (error or ""))  # dropped only once it has gone
+
+
+async def test_each_test_push_has_its_own_id(store, vapid):
+    add_device(store, "https://fcm.googleapis.com/a")
+    pusher = Pusher(store, vapid, SUBJECT)
+    with patch.object(push, "webpush_async", new=AsyncMock()) as send:
+        for _ in range(2):
+            await pusher.send_test(store.push_targets()[0])
+    first, second = (json.loads(call.args[1])["id"] for call in send.await_args_list)
+    assert first != second  # the service worker's tag, so the second doesn't replace the first
+    assert parse_notification(payload(id=first))["id"] == first
