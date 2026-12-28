@@ -358,13 +358,16 @@ async def test_a_status_is_accepted_though_its_alert_cant_be_stored_yet(site, ai
     app[WATCH] = site.watch
     client = await aiohttp_client(app)
     assert site.run("disconnected", 300) == []
-    first, second = (signed(status(health={"beam": "disconnected"}, generated_at=f"2026-10-13T10:32:{s}+00:00"))
-                     for s in (30, 35))
-    with patch.object(site.store, "add_notification", side_effect=sqlite3.OperationalError("locked")):
-        assert (await client.post("/ingest/status", **first)).status == 204
-    assert site.sent == [] and "Checking on the monitor failed" in caplog.text
-    assert (await client.post("/ingest/status", **second)).status == 204
-    assert site.announced == [(FEED_DOWN, 300)]
+    with patch.object(site.store, "add_notification", side_effect=sqlite3.OperationalError("locked")) as add:
+        for second in range(30, 60, 5):
+            sent = signed(status(health={"beam": "disconnected"}, generated_at=f"2026-10-13T10:32:{second}+00:00"))
+            assert (await client.post("/ingest/status", **sent)).status == 204
+        assert add.call_count == 1  # the rest is left to run(), as each try may block
+        site.watch._check_safely()
+        assert add.call_count == 2
+    assert site.sent == [] and caplog.text.count("Checking on the monitor failed") == 1
+    site.watch._check_safely()
+    assert site.announced == [(FEED_DOWN, 300)] and not site.watch._check_failed
 
 
 def test_the_state_and_its_notification_are_saved_together(site):

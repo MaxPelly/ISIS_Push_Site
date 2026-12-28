@@ -50,6 +50,7 @@ class Watch:
         self._feed, self._feed_since = None, clock()
         # When the feed went down, by `clock` and as Unix time; only FEED_UP_AFTER of OK or a time offline ends it.
         self._feed_down: Optional[Tuple[float, float]] = None
+        self._check_failed = False  # whether the last check did
 
     def heard(self, status: dict) -> None:
         """Take note of a status that has just come, and announce what it changes:
@@ -64,7 +65,8 @@ class Watch:
         if feed == FEED_DOWN and self._feed_down is None:
             self._feed_down = now, time.time()
         self._heard_at, self._stale = now, STALE_INTERVALS * status["interval_s"]
-        self._check_safely()
+        if not self._check_failed:  # else left to run(), as each try may block for the database's busy timeout
+            self._check_safely()
 
     def _limit(self) -> float:
         return max(OFFLINE_AFTER, self._stale)
@@ -104,12 +106,16 @@ class Watch:
         self._on_notification(notification)
 
     def _check_safely(self) -> None:
-        """An error, e.g. a locked database, is left to the next check: it mustn't
-        stop the later ones, nor refuse the status that has just come."""
+        """An error, e.g. a locked database, is left to run()'s next check, and
+        logged once: it mustn't stop the later ones, nor refuse the status that
+        has just come."""
         try:
             self.check()
+            self._check_failed = False
         except Exception:
-            logger.exception("Checking on the monitor failed")
+            if not self._check_failed:
+                logger.exception("Checking on the monitor failed")
+            self._check_failed = True
 
     async def run(self) -> None:
         """Check regularly too, for silence."""
