@@ -346,6 +346,21 @@ function updateRows(container, rows, render) {
   });
 }
 
+// What the monitor says it can't read just now, which a fresh status doesn't otherwise show.
+function healthText(health) {
+  const down = (component) => ["disconnected", "reconnecting", "error"].includes(health[component]);
+  return [
+    down("beam") && "The monitor has lost its beam and instrument data, so it can't send beam or run notifications until that's back.",
+    down("mcr") && "The monitor can't read the MCR news.",
+  ].filter(Boolean).join(" ");
+}
+
+let siteVersion = "";
+
+function showVersion(monitorVersion) {
+  $("version").textContent = `ISIS Push Site v${siteVersion}${monitorVersion ? ` · ISIS Beam Monitor v${monitorVersion}` : ""}`;
+}
+
 async function loadStatus() {
   const { status, received_at: receivedAt, age: ageSeconds, stale } = await api("GET", "/api/status");
   $("status-none").hidden = !!status;
@@ -360,6 +375,10 @@ async function loadStatus() {
   }
   if ($("mcr").textContent !== status.mcr.news) $("mcr").textContent = status.mcr.news;
   $("status").classList.toggle("stale", stale);
+  const health = stale ? "" : healthText(status.health);  // offline, its last word on this says nothing about now
+  if ($("status-health").textContent !== health) $("status-health").textContent = health;
+  $("status-health").hidden = !health;
+  showVersion(status.monitor_version);
   const age = $("status-age");
   age.classList.toggle("offline", stale);
   const received = new Date(receivedAt * 1000);
@@ -393,6 +412,8 @@ async function showApp(me) {
   signedIn = true;
   $("join").hidden = true;
   $("label").textContent = me.label;
+  siteVersion = me.version;
+  showVersion("");  // the monitor's comes with its status
   // The feed's tabs and the preferences need them; without, it still shows the rest.
   await loadTopics().catch((e) => message(`Couldn't load the topics: ${e.message}`));
   $("app").hidden = false;

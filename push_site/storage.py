@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 );
 """
 
+# Changes to the tables above, in order; `PRAGMA user_version` counts those a
+# database has had. Never edit or remove one. A new column needs a default (or
+# to be nullable), so the previous release still works on the database after a rollback.
+MIGRATIONS = (
+    # How many devices have joined with an invite, to number them.
+    "ALTER TABLE invites ADD COLUMN redeemed INTEGER NOT NULL DEFAULT 0",
+)
+
 STATUS_SAVE_INTERVAL = 60  # seconds: the newest status is written at most this often (and on close)
 DEVICE_IDLE_LIMIT = 365 * 86400  # a device unused for this long has to be invited again
 TOPIC_RETENTION = 90 * 86400  # topics not seen for this long drop off the preferences page
@@ -77,6 +85,10 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+INVITE_ID_LENGTH = 8  # an invite's id is this much of its hash, which gives nothing of its token away
+_INVITE_ID = f"substr(token_hash, 1, {INVITE_ID_LENGTH})"
+
+
 class Store:
     def __init__(self, path: Path):
         if str(path) != ":memory:" and not path.exists():
@@ -90,6 +102,7 @@ class Store:
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        self._migrate()
         # The newest status, kept in memory as it comes every few seconds and
         # saved at most every STATUS_SAVE_INTERVAL (and on close), so a restart
         # can serve it at once: (status, generated_at, received_at).
@@ -97,6 +110,18 @@ class Store:
         self._status = (json.loads(row["payload"]), row["generated_at"], row["received_at"]) if row else None
         self._status_saved_at, self._status_unsaved = -math.inf, False
         self._status_save_failed = False
+
+    def _migrate(self) -> None:
+        def done() -> int:
+            return self.db.execute("PRAGMA user_version").fetchone()[0]
+
+        if done() >= len(MIGRATIONS):  # (more after a rollback)
+            return
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")  # the site and a command may both be starting
+            for number, change in enumerate(MIGRATIONS[done():], done() + 1):
+                self.db.execute(change)
+                self.db.execute(f"PRAGMA user_version = {number}")
 
     def close(self) -> None:
         try:
@@ -151,23 +176,44 @@ class Store:
 
     def redeem_invite(self, invite: str, now: Optional[float] = None) -> Optional[str]:
         """Use up one redemption of an invite and register a new device;
-        returns the device's token, or None if the invite isn't valid."""
+        returns the device's token, or None if the invite isn't valid.
+        Devices that share an invite are numbered: "Group A #1", "Group A #2"."""
         now = time.time() if now is None else now
         with self.db:
             row = self.db.execute(
-                "SELECT label FROM invites WHERE token_hash = ? AND uses_left > 0 AND expires_at > ?",
+                "SELECT label, uses_left, redeemed FROM invites WHERE token_hash = ? AND uses_left > 0 AND expires_at > ?",
                 (_hash(invite), now),
             ).fetchone()
             if row is None:
                 return None
-            self.db.execute("UPDATE invites SET uses_left = uses_left - 1 WHERE token_hash = ?", (_hash(invite),))
+            self.db.execute("UPDATE invites SET uses_left = uses_left - 1, redeemed = redeemed + 1 WHERE token_hash = ?",
+                            (_hash(invite),))
             self.db.execute("DELETE FROM invites WHERE uses_left <= 0")
+            shared = row["uses_left"] + row["redeemed"] > 1
+            label = f"{row['label']} #{row['redeemed'] + 1}" if shared else row["label"]
             token = secrets.token_urlsafe(32)
             self.db.execute(
                 "INSERT INTO devices (token_hash, label, created_at, last_seen, prefs) VALUES (?, ?, ?, ?, ?)",
-                (_hash(token), row["label"], now, now, json.dumps(DEFAULT_PREFS)),
+                (_hash(token), label, now, now, json.dumps(DEFAULT_PREFS)),
             )
         return token
+
+    def invites(self, now: Optional[float] = None) -> List[sqlite3.Row]:
+        """The invites that can still be used, the first to expire first."""
+        return self.db.execute(
+            f"SELECT {_INVITE_ID} AS id, label, uses_left, expires_at FROM invites "
+            "WHERE uses_left > 0 AND expires_at > ? ORDER BY expires_at",
+            (time.time() if now is None else now,),
+        ).fetchall()
+
+    def cancel_invite(self, invite_id: str, now: Optional[float] = None) -> Optional[str]:
+        """Delete the usable invite with this id (see invites()); returns its
+        label, or None if there isn't one."""
+        now = time.time() if now is None else now
+        with self.db:
+            rows = self.db.execute(f"DELETE FROM invites WHERE {_INVITE_ID} = ? AND expires_at > ? RETURNING label",
+                                   (invite_id, now)).fetchall()
+        return rows[0]["label"] if rows else None
 
     def device_for_token(self, token: str, now: Optional[float] = None) -> Optional[int]:
         """The id of the device with this token, if it's been used within
@@ -192,10 +238,14 @@ class Store:
         self.db.execute("DELETE FROM devices WHERE last_seen <= ?", (now - DEVICE_IDLE_LIMIT,))
 
     def devices(self, now: Optional[float] = None) -> List[sqlite3.Row]:
-        """The signed-in devices; ones idle too long are deleted first."""
+        """The signed-in devices, with whether each has a push subscription
+        (`push`) and its prefs (JSON); ones idle too long are deleted first."""
         with self.db:
             self._delete_idle_devices(time.time() if now is None else now)
-        return self.db.execute("SELECT id, label, created_at, last_seen FROM devices ORDER BY id").fetchall()
+        return self.db.execute(
+            "SELECT id, label, created_at, last_seen, prefs, "
+            "EXISTS (SELECT 1 FROM subscriptions WHERE device_id = devices.id) AS push FROM devices ORDER BY id"
+        ).fetchall()
 
     def delete_device(self, device_id: int) -> bool:
         with self.db:

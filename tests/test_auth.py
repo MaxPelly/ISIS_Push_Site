@@ -1,5 +1,9 @@
+from unittest.mock import MagicMock
+
 import pytest
 
+from push_site import __version__
+from push_site import app as app_module
 from push_site.storage import DEVICE_IDLE_LIMIT
 from tests.helpers import ORIGIN, api, signed_in
 
@@ -14,7 +18,7 @@ async def test_an_invite_is_redeemed_once_for_a_locked_down_device_cookie(site):
 
     resp = await api(site, "GET", "/api/me", token=cookie.value)
     assert resp.status == 200
-    assert await resp.json() == {"label": "Max's phone"}
+    assert await resp.json() == {"label": "Max's phone", "version": __version__}
     assert resp.cookies["__Host-device"].value == cookie.value  # renewed
     assert resp.headers["Cache-Control"] == "no-store"
 
@@ -30,6 +34,25 @@ async def test_bad_invites_are_refused(site, body):
     resp = await api(site, "POST", "/api/redeem", body)
     assert resp.status == 403
     assert "__Host-device" not in resp.cookies
+
+
+async def test_joining_is_logged_without_the_tokens(site, caplog):
+    caplog.set_level("INFO")
+    invite = site.store.create_invite("Group A", uses=2, ttl=60)
+    resp = await api(site, "POST", "/api/redeem", {"invite": invite})
+    assert "Device 1 joined: 'Group A #1'" in caplog.text
+    assert invite not in caplog.text and resp.cookies["__Host-device"].value not in caplog.text
+
+
+async def test_refused_invites_are_logged_at_most_once_a_minute(site, caplog, monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(app_module, "time", MagicMock(monotonic=lambda: now))
+    for _ in range(5):
+        await api(site, "POST", "/api/redeem", {"invite": "x" * 43})
+    assert caplog.text.count("Refused") == 1 and "Refused 1 " in caplog.text
+    now += app_module.REFUSED_LOG_INTERVAL
+    await api(site, "POST", "/api/redeem", {"invite": "x" * 43})
+    assert caplog.text.count("Refused") == 2 and "Refused 5 " in caplog.text
 
 
 @pytest.mark.parametrize("origin", [None, "https://evil.example", "http://push.example.org"])

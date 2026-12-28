@@ -5,10 +5,13 @@ web interface.
 """
 import argparse
 import asyncio
+import json
 import logging
 import os
+import re
 import socket
 import stat
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -18,7 +21,7 @@ from push_site import __version__
 from push_site.app import create_app
 from push_site.config import ConfigError, load_config, read_ingest_secret
 from push_site.push import Pusher, generate_vapid_key, load_vapid_key, public_key
-from push_site.storage import Store
+from push_site.storage import INVITE_ID_LENGTH, Store
 
 
 def build_app(config, store: Store) -> web.Application:
@@ -66,9 +69,32 @@ def serve(config, store: Store) -> None:
 
 def invite(config, store: Store, args) -> None:
     token = store.create_invite(args.label, args.uses, args.days * 86400)
+    link = f"{config.public_origin}/#invite={token}"
+    if args.link_only:
+        print(link)
+        return
     uses = "once" if args.uses == 1 else f"{args.uses} times"
     print(f"Invite for {args.label!r}, usable {uses} within {args.days:g} days:")
-    print(f"{config.public_origin}/#invite={token}")
+    print(link)
+
+
+def invites(config, store: Store, args) -> None:
+    rows = store.invites()
+    if not rows:
+        print("No unused invites.")
+    for row in rows:
+        print(f"{row['id']}  {row['label']}  ({_count(row['uses_left'], 'use')} left, expires {_when(row['expires_at'])})")
+
+
+def cancel(config, store: Store, args) -> None:
+    label = store.cancel_invite(args.invite_id)
+    if label is None:
+        raise SystemExit(f"No unused invite {args.invite_id}.")
+    print(f"Invite {args.invite_id} ({label}) cancelled. Devices that already joined with it stay signed in.")
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'s' * (number != 1)}"
 
 
 def _when(ts: float) -> str:
@@ -80,13 +106,35 @@ def devices(config, store: Store, args) -> None:
     if not rows:
         print("No devices.")
     for row in rows:
-        print(f"{row['id']:>4}  {row['label']}  (added {_when(row['created_at'])}, last seen {_when(row['last_seen'])})")
+        push = f"push {'on' if row['push'] else 'off'}, {_count(len(json.loads(row['prefs'])['topics']), 'topic')}"
+        print(f"{row['id']:>4}  {row['label']}  ({push}, added {_when(row['created_at'])}, last seen {_when(row['last_seen'])})")
 
 
 def revoke(config, store: Store, args) -> None:
-    if not store.delete_device(args.device_id):
-        raise SystemExit(f"No device {args.device_id}.")
-    print(f"Device {args.device_id} revoked.")
+    label = _label_of(store, args.device_id)
+    # A new device can be given a revoked one's id, so one picked from an old list may not be the one meant.
+    if args.label is not None and args.label != label:
+        raise SystemExit(f"Device {args.device_id} is {label!r}, not {args.label!r}; it wasn't revoked.")
+    store.delete_device(args.device_id)
+    print(f"Device {args.device_id} ({label}) revoked.")
+
+
+def _label_of(store: Store, device_id: int) -> str:
+    label = store.device_label(device_id)
+    if label is None:
+        raise SystemExit(f"No device {device_id}.")
+    return label
+
+
+def test_push(config, store: Store, args) -> None:
+    device = f"device {args.device_id} ({_label_of(store, args.device_id)})"
+    target = next((t for t in store.push_targets() if t["device_id"] == args.device_id), None)
+    if target is None:
+        raise SystemExit(f"Notifications are off on {device}: turn them on in the app.")
+    pusher = Pusher(store, load_vapid_key(Path(config.vapid_key_file)), config.vapid_subject)
+    if error := asyncio.run(pusher.send_test(target)):
+        raise SystemExit(f"The test push to {device} failed: {error}.")
+    print(f"The push service accepted a test push to {device}; it should show within a few seconds if the device is online.")
 
 
 def vapid(config) -> None:
@@ -103,6 +151,19 @@ def _positive(kind):
     return parse
 
 
+def _label(value: str) -> str:
+    """One line of text: the lists show one device or invite a line."""
+    if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in value):
+        raise argparse.ArgumentTypeError("must be one line of text")
+    return value
+
+
+def _invite_id(value: str) -> str:
+    if not re.fullmatch(rf"[0-9a-f]{{{INVITE_ID_LENGTH}}}", value.lower()):
+        raise argparse.ArgumentTypeError(f"must be {INVITE_ID_LENGTH} characters, as `invites` shows")
+    return value.lower()
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="python -m push_site")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -115,11 +176,17 @@ def main(argv=None) -> None:
 
     command("serve", "run the web server")
     sub = command("invite", "print a new invite link")
-    sub.add_argument("--label", required=True, help="who or what it's for, shown by `devices`")
+    sub.add_argument("--label", type=_label, required=True, help="who or what it's for, shown by `devices`")
     sub.add_argument("--uses", type=_positive(int), default=1, help="how many devices may use it (default 1)")
     sub.add_argument("--days", type=_positive(float), default=7, help="how long it's valid for (default 7)")
+    sub.add_argument("--link-only", action="store_true", help="print only the link, e.g. for a script to share")
+    command("invites", "list invites that can still be used")
+    command("cancel", "cancel an invite").add_argument("invite_id", type=_invite_id, help="its id, from `invites`")
     command("devices", "list signed-in devices")
-    command("revoke", "sign a device out and drop its subscription").add_argument("device_id", type=int)
+    sub = command("revoke", "sign a device out and drop its subscription")
+    sub.add_argument("device_id", type=int, help="its id, from `devices`")
+    sub.add_argument("--label", help="only if this is the device's label, in case its id has been reused")
+    command("test", "send a device a test notification").add_argument("device_id", type=int, help="its id, from `devices`")
     command("vapid", "create the site's VAPID key (once, before the first serve)")
     args = parser.parse_args(argv)
     if os.geteuid() == 0:
@@ -138,7 +205,8 @@ def main(argv=None) -> None:
             if args.command == "serve":
                 serve(config, store)
             else:
-                commands = {"invite": invite, "devices": devices, "revoke": revoke}
+                commands = {"invite": invite, "invites": invites, "cancel": cancel,
+                            "devices": devices, "revoke": revoke, "test": test_push}
                 commands[args.command](config, store, args)
         finally:
             store.close()

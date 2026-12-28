@@ -6,8 +6,16 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
-No config change, but the install step changes: after checking out the tag, run both `pip install` steps in the README's Setup and its `chmod`, then restart the site. Do the same for every later upgrade.
+No config change, but the install step changes: after checking out the tag, run both `pip install` steps in the README's Setup and its `chmod`, install `deploy/isis-push` again as in step 4 (the old one refuses the new commands), then restart the site. Do the same for every later upgrade.
 
+- New admin commands: `invites` lists the links that can still be used, `cancel` cancels one, and `test` sends a device a test notification.
+- `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2").
+- `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of text.
+- Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute.
+- The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
+- The versions in the page footer are only shown once signed in.
+- `/ingest` takes an optional `urgency`, `high` or `normal`, for the push. Without it, the site works it out as before.
+- The database gains a column the first time this version opens it. 2.0.2 still works on it, so rolling back needs nothing special.
 - The site installs from a lock file, `requirements.txt`, with exact versions and hashes (setuptools included), so pip, which runs as root, refuses a package that isn't the one that was tested. `requirements-dev.txt` adds the development tools. `pyproject.toml` still sets the version ranges.
 - CI also tests the locked versions, and the release workflow installs them and runs the linter before the tests.
 - Dependabot proposes updates to the Python packages and GitHub Actions weekly, in one pull request each.

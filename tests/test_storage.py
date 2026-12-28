@@ -1,10 +1,12 @@
+import hashlib
 import json
 import sqlite3
 import stat
 
 import pytest
 
-from push_site.storage import DEVICE_IDLE_LIMIT
+from push_site import storage
+from push_site.storage import DEVICE_IDLE_LIMIT, MIGRATIONS, SCHEMA, Store
 
 
 def test_db_file_is_owner_only(tmp_path, store):
@@ -43,8 +45,28 @@ def test_invite_redeems_for_its_uses_then_stops(store):
     first, second = store.redeem_invite(invite, now=1), store.redeem_invite(invite, now=2)
     assert first and second and first != second
     assert store.redeem_invite(invite, now=3) is None
-    assert [d["label"] for d in store.devices(now=3)] == ["Max's phone", "Max's phone"]
+    assert [d["label"] for d in store.devices(now=3)] == ["Max's phone #1", "Max's phone #2"]
     assert store.db.execute("SELECT COUNT(*) FROM invites").fetchone()[0] == 0  # used up and removed
+
+
+def test_a_device_with_an_invite_to_itself_isnt_numbered(store):
+    store.redeem_invite(store.create_invite("Max's phone", uses=1, ttl=60))
+    assert [d["label"] for d in store.devices()] == ["Max's phone"]
+
+
+def test_invites_are_listed_and_cancelled_by_id(store):
+    store.create_invite("expired", uses=1, ttl=10, now=0)
+    store.db.execute("UPDATE invites SET expires_at = 10")  # (creating another would delete it)
+    later = store.create_invite("later", uses=1, ttl=90, now=5)
+    sooner = store.create_invite("sooner", uses=3, ttl=60, now=5)
+    store.redeem_invite(sooner, now=6)
+    listed = store.invites(now=20)
+    assert [(i["label"], i["uses_left"], i["expires_at"]) for i in listed] == [("sooner", 2, 65), ("later", 1, 95)]
+    assert all(len(i["id"]) == 8 and i["id"] not in sooner + later for i in listed)
+
+    assert store.cancel_invite(listed[0]["id"], now=20) == "sooner"
+    assert store.cancel_invite(listed[0]["id"], now=20) is None
+    assert store.redeem_invite(sooner, now=21) is None and store.redeem_invite(later, now=21)
 
 
 def test_expired_or_unknown_invites_do_nothing(store):
@@ -134,3 +156,36 @@ def test_saving_the_status_again_once_the_database_is_writable(tmp_path, store, 
     reopened = Store(tmp_path / "push.db")
     assert reopened.status()[0]["generated_at"] == "2026-10-13T10:03:40+00:00"
     reopened.close()
+
+
+def test_an_old_database_is_migrated_once_keeping_its_data(tmp_path):
+    """From 2.0.2, whose tables are SCHEMA's."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(SCHEMA)
+    old.execute("INSERT INTO invites VALUES (?, 'Group A', 2, 1e12)", (hashlib.sha256(b"token").hexdigest(),))
+    old.commit()
+    for _ in range(2):  # the second time there's nothing to do
+        store = Store(path)
+        assert store.db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+        store.close()
+    # 2.0.2 names the columns it writes, so it still works after a rollback.
+    old.execute("INSERT INTO invites (token_hash, label, uses_left, expires_at) VALUES ('x', 'b', 1, 1e12)")
+    old.commit()
+    old.close()
+    store = Store(path)
+    store.redeem_invite("token")
+    assert [d["label"] for d in store.devices()] == ["Group A #1"]
+    store.close()
+
+
+def test_a_failed_migration_changes_nothing(tmp_path, monkeypatch):
+    path = tmp_path / "push.db"
+    Store(path).close()
+    monkeypatch.setattr(storage, "MIGRATIONS", (*MIGRATIONS, "ALTER TABLE devices ADD COLUMN a TEXT", "nonsense"))
+    with pytest.raises(sqlite3.OperationalError):
+        Store(path)
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    assert "a" not in [column[1] for column in db.execute("PRAGMA table_info(devices)")]
+    db.close()

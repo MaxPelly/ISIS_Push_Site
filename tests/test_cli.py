@@ -1,5 +1,9 @@
+import re
+from unittest.mock import AsyncMock, patch
+
 import pytest
 
+from push_site import push
 from push_site.__main__ import main
 from push_site.config import ConfigError
 from push_site.push import load_vapid_key, public_key
@@ -35,13 +39,64 @@ def test_invite_devices_and_revoke(ini, tmp_path, capsys):
     store.close()
 
     main(["devices", str(ini)])
-    assert "Max's phone" in capsys.readouterr().out
-    main(["revoke", str(ini), "1"])
-    assert "revoked" in capsys.readouterr().out
+    assert "   1  Max's phone #1  (push off, 5 topics, added " in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="is \"Max's phone #1\", not 'Other'; it wasn't revoked"):
+        main(["revoke", str(ini), "1", "--label", "Other"])
+    main(["revoke", str(ini), "1", "--label", "Max's phone #1"])
+    assert "Device 1 (Max's phone #1) revoked" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="No device 1"):
         main(["revoke", str(ini), "1"])
     main(["devices", str(ini)])
     assert "No devices." in capsys.readouterr().out
+
+
+def test_link_only_prints_nothing_else(ini, capsys):
+    main(["invite", str(ini), "--label", "a", "--link-only"])
+    assert re.fullmatch(r"https://push\.example\.org/#invite=[\w-]{43}\n", capsys.readouterr().out)
+
+
+def test_invites_and_cancel(ini, capsys):
+    main(["invites", str(ini)])
+    assert capsys.readouterr().out == "No unused invites.\n"
+    main(["invite", str(ini), "--label", "Group A", "--uses", "2"])
+    capsys.readouterr()
+    main(["invites", str(ini)])
+    out = capsys.readouterr().out
+    assert re.fullmatch(r"[0-9a-f]{8}  Group A  \(2 uses left, expires .*\)\n", out)
+    main(["cancel", str(ini), out[:8].upper()])
+    assert f"Invite {out[:8]} (Group A) cancelled" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="No unused invite"):
+        main(["cancel", str(ini), out[:8]])
+    with pytest.raises(SystemExit):
+        main(["cancel", str(ini), "%"])
+
+
+def test_test_push(ini, tmp_path, capsys):
+    main(["vapid", str(ini)])
+    with pytest.raises(SystemExit, match="No device 1"):
+        main(["test", str(ini), "1"])
+    store = Store(tmp_path / "push.db")
+    store.redeem_invite(store.create_invite("Phone", uses=1, ttl=60))
+    with pytest.raises(SystemExit, match=r"Notifications are off on device 1 \(Phone\)"):
+        main(["test", str(ini), "1"])
+    store.set_subscription(1, "https://fcm.googleapis.com/a", "p", "a")
+    store.close()
+    with patch.object(push, "webpush_async", new=AsyncMock()):
+        main(["test", str(ini), "1"])
+    assert "accepted a test push to device 1 (Phone)" in capsys.readouterr().out
+    with patch.object(push, "webpush_async", new=AsyncMock(side_effect=TimeoutError)):
+        with pytest.raises(SystemExit, match="failed: TimeoutError"):
+            main(["test", str(ini), "1"])
+
+
+@pytest.mark.parametrize("label", ["", " ", "a\nb", "a\x1b[2J", "a\u2028b", "a\udcff"])
+def test_labels_are_one_line_of_text(ini, label):
+    with pytest.raises(SystemExit):
+        main(["invite", str(ini), "--label", label])
+
+
+def test_labels_may_be_emoji(ini):
+    main(["invite", str(ini), "--label", "👩‍💻 Zoë’s phone"])
 
 
 @pytest.mark.parametrize("args", [["--uses", "0"], ["--days", "-1"], ["--days", "nan"], []])

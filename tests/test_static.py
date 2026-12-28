@@ -40,16 +40,19 @@ async def test_page_and_its_assets(site):
         assert resp.headers["Cache-Control"] == "no-cache"
 
 
-async def test_page_shows_the_site_version(site):
+async def test_versions_are_only_shown_once_signed_in(site):
+    await site.post("/ingest", **signed(payload(monitor_version="1.1.0")))
     html = await (await site.get("/")).text()
-    assert f">ISIS Push Site v{__version__}<" in html and "{{" not in html
+    assert __version__ not in html and "1.1.0" not in html and "{{" not in html
+    assert html.index('id="app"') < html.index('id="version"')
+    js = await (await site.get("/static/app.js")).text()
+    assert "me.version" in js and "status.monitor_version" in js
 
 
-async def test_page_shows_the_monitor_version_from_the_newest_notification(site):
-    await site.post("/ingest", **signed(payload(id="1", monitor_version="1.0.0")))
-    await site.post("/ingest", **signed(payload(id="2", monitor_version="1.1.0")))
+async def test_page_shows_the_monitors_health(site):
     html = await (await site.get("/")).text()
-    assert f">ISIS Push Site v{__version__} · ISIS Beam Monitor v1.1.0<" in html
+    js = await (await site.get("/static/app.js")).text()
+    assert 'id="status-health"' in html and "healthText(status.health)" in js
 
 
 async def test_feed_tabs_come_from_the_topics_not_the_markup(site):

@@ -281,3 +281,23 @@ async def test_ingested_notifications_are_pushed(tmp_path, aiohttp_client, vapid
 ])
 def test_push_urgency(overrides, urgency):
     assert push.push_urgency(notification(**overrides)) == urgency
+
+
+def test_the_monitors_own_urgency_comes_first():
+    assert push.push_urgency(notification(severity="attention", urgency="normal")) == "normal"
+    assert push.push_urgency(notification(severity="info", title="x", urgency="high")) == "high"
+
+
+@pytest.mark.parametrize("failure, error", [
+    (None, None),
+    (WebPushException("gone", response=MagicMock(status=410)), "HTTP 410: it has unsubscribed"),
+    (WebPushException("bad key", response=MagicMock(status=403)), "HTTP 403"),
+    (WebPushException("no response"), "WebPushException"),
+    (aiohttp.ClientConnectionError("https://fcm.googleapis.com/secret"), "ClientConnectionError"),
+])
+async def test_a_test_push_reports_what_happened(store, vapid, failure, error):
+    add_device(store, "https://fcm.googleapis.com/a", topics=[])  # sent whatever its topics
+    with patch.object(push, "webpush_async", new=AsyncMock(side_effect=failure)) as send:
+        result = await Pusher(store, vapid, SUBJECT).send_test(store.push_targets()[0])
+    assert json.loads(send.await_args.args[1])["title"] == "🔔 Test notification"
+    assert result == error if error is None else result.startswith(error) and "secret" not in result

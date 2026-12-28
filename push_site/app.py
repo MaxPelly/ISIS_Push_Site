@@ -3,9 +3,9 @@ import base64
 import binascii
 import hashlib
 import hmac
-import html
 import json
 import logging
+import math
 import re
 import socket
 import sqlite3
@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from push_site import __version__
 from push_site.config import Config
-from push_site.prefs import BASE_TOPICS, KIND_COUNT, parse_prefs, topic_info
+from push_site.prefs import BASE_TOPICS, KIND_COUNT, URGENCIES, parse_prefs, topic_info
 from push_site.status import parse_status
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
 
@@ -34,7 +34,7 @@ STALE_INTERVALS = 3  # a status this many of its intervals old says the monitor'
 MAX_CLOCK_SKEW = 60  # seconds an ingest request's X-Timestamp may be off by
 SEVERITIES = ("info", "good", "warning", "attention")
 _ID_RE = re.compile(r"[0-9a-f-]{1,64}")  # the monitor sends uuid4s; ids also end up in URLs
-_VERSION_RE = re.compile(r"[0-9A-Za-z.+-]{0,32}")  # the monitor's version, shown in the page footer
+_VERSION_RE = re.compile(r"[0-9A-Za-z.+-]{0,32}")  # the monitor's version
 MAX_TOPIC_LENGTH = 64
 _TEXT_FIELDS = ("title", "text", "emoji", "url_label", "topic")
 
@@ -65,13 +65,16 @@ _HOST_RE = re.compile(r"[a-z0-9.-]+")
 
 CONFIG = web.AppKey("config", Config)
 VAPID_PUBLIC_KEY = web.AppKey("vapid_public_key", str)
-INDEX = web.AppKey("index", str)  # index.html, before {{version}} is filled in
+INDEX = web.AppKey("index", str)  # index.html, with {{assets}} filled in
 STORE = web.AppKey("store", Store)
 # Called with each newly stored notification (fan-out to push subscribers);
 # it must not block or raise, since the notification is already stored.
 ON_NOTIFICATION = web.AppKey("on_notification", Callable[[dict], None])
 # The last status rejection warned of, so a monitor resending the same bad status every few seconds warns once.
 STATUS_REJECTED = web.AppKey("status_rejected", dict)
+# Refused invites not yet logged, and when one last was: anyone can send them, so they mustn't flood the log.
+INVITES_REFUSED = web.AppKey("invites_refused", dict)
+REFUSED_LOG_INTERVAL = 60  # seconds
 
 
 def parse_notification(data: object) -> dict:
@@ -110,6 +113,9 @@ def parse_notification(data: object) -> dict:
     n["monitor_version"] = data.get("monitor_version", "")
     if not (isinstance(n["monitor_version"], str) and _VERSION_RE.fullmatch(n["monitor_version"])):
         raise ValueError("bad monitor_version")
+    # Optional, and ignored unless it's known: refusing it would lose the notification.
+    if data.get("urgency") in URGENCIES:
+        n["urgency"] = data["urgency"]
     json.dumps(n, ensure_ascii=False).encode()  # UnicodeEncodeError (a ValueError) on lone surrogates
     return n
 
@@ -249,13 +255,25 @@ def _set_device_cookie(response: web.Response, token: str) -> None:
                         secure=True, httponly=True, samesite="Strict")
 
 
+def _log_refused_invite(app: web.Application) -> None:
+    refused, now = app[INVITES_REFUSED], time.monotonic()
+    refused["count"] = refused.get("count", 0) + 1
+    if now - refused.get("logged_at", -math.inf) >= REFUSED_LOG_INTERVAL:
+        logger.warning(f"Refused {refused['count']} invalid, used up or expired invite(s) since last logged")
+        refused.update(count=0, logged_at=now)
+
+
 async def redeem(request: web.Request) -> web.Response:
     """Swap an invite (from the #invite= part of an invite link, which never
     reaches the server's logs) for a device cookie."""
     invite = (await _json_object(request)).get("invite")
-    token = request.app[STORE].redeem_invite(invite) if isinstance(invite, str) and TOKEN_RE.fullmatch(invite) else None
+    store = request.app[STORE]
+    token = store.redeem_invite(invite) if isinstance(invite, str) and TOKEN_RE.fullmatch(invite) else None
     if token is None:
+        _log_refused_invite(request.app)
         raise web.HTTPForbidden(text="This invite is invalid, used up or expired.")
+    device_id = store.device_for_token(token)
+    logger.info(f"Device {device_id} joined: {store.device_label(device_id)!r}")
     response = web.json_response({"ok": True})
     _set_device_cookie(response, token)
     return response
@@ -263,7 +281,7 @@ async def redeem(request: web.Request) -> web.Response:
 
 @signed_in
 async def me(request: web.Request, device_id: int) -> web.Response:
-    response = web.json_response({"label": request.app[STORE].device_label(device_id)})
+    response = web.json_response({"label": request.app[STORE].device_label(device_id), "version": __version__})
     # Renewed whenever the app opens, so only a year of disuse signs a device out.
     _set_device_cookie(response, request.cookies[COOKIE])
     return response
@@ -391,14 +409,7 @@ def _file(name: str, content_type: str, cache: str = "no-cache"):
 
 
 async def _index(request: web.Request) -> web.Response:
-    """The page, with the site's version filled in, and the monitor's from
-    the newest notification."""
-    newest = request.app[STORE].feed(1)
-    version = f"ISIS Push Site v{__version__}"
-    if newest and newest[0].get("monitor_version"):
-        version += f" · ISIS Beam Monitor v{html.escape(newest[0]['monitor_version'])}"
-    page = request.app[INDEX].replace("{{version}}", version)
-    return web.Response(text=page, content_type="text/html",
+    return web.Response(text=request.app[INDEX], content_type="text/html",
                         headers={"Cache-Control": "no-cache"})
 
 
@@ -414,6 +425,7 @@ def create_app(config: Config, store: Store, on_notification: Callable[[dict], N
     assets = hashlib.sha256(b"".join((STATIC / name).read_bytes() for name in ("app.js", "app.css")))
     app[INDEX] = (STATIC / "index.html").read_text().replace("{{assets}}", assets.hexdigest()[:12])
     app[STATUS_REJECTED] = {}
+    app[INVITES_REFUSED] = {}
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_post("/ingest", ingest)
     app.router.add_post("/ingest/status", ingest_status)
