@@ -4,7 +4,7 @@
 
 Mobile push notifications for the ISIS Beam Monitor, as a small installable web app (PWA).
 
-The monitor daemon POSTs each notification to this site as HMAC-signed JSON. The site keeps a short feed of them and sends Web Push messages to each device that wants that notification's topic. People join with an invite link, choose topics (TS1, TS2, Muons, MCR news, the daily summary, individual instruments) and optional quiet hours, and can read recent notifications in the app. The feed keeps the newest 75 of each kind (beam, MCR news, daily summary and experiment notifications) for up to 30 days, set by `[STORAGE] feed_items_per_kind` and `feed_max_days`. The monitor also posts its status within a few seconds of any change, which the app's Status section shows (see [The Status section](#the-status-section)).
+The monitor daemon POSTs each notification to this site as HMAC-signed JSON. The site keeps a short feed of them and sends Web Push messages to each device that wants that notification's topic. People join with an invite link, choose topics (TS1, TS2, Muons, MCR news, the daily summary, monitor problems, individual instruments) and optional quiet hours, and can read recent notifications in the app. The feed keeps the newest 75 of each kind (beam, MCR news, daily summary, monitor and experiment notifications) for up to 30 days, set by `[STORAGE] feed_items_per_kind` and `feed_max_days`. The monitor also posts its status within a few seconds of any change, which the app's Status section shows (see [The Status section](#the-status-section)). If that stops, or says the monitor has lost its beam data, the site itself sends a notification (see [When the monitor goes quiet](#when-the-monitor-goes-quiet)).
 
 It's a separate project, the monitor's optional companion, installed on its own. It never imports the monitor's code, and the signed JSON payloads (described below) are the only contract between them.
 
@@ -213,6 +213,20 @@ The top of the app shows the monitor's latest status, from `/ingest/status` (bel
 
 Values the monitor couldn't read, e.g. while a PV or an instrument's IOC is down, show as `—`, a gap in the line, an indeterminate progress bar or the run state "unknown". If no status has come for 3 of the monitor's update intervals, the section is greyed out and says "Monitor offline since" the last one's arrival. If the site can't be reached, it's greyed out and says when it was last updated. Until the monitor sends its first status, it says "Nothing from the monitor yet."
 
+## When the monitor goes quiet
+
+The site sends its own notifications, under the topic "Monitor problems", when the monitor can't send any:
+
+- **Monitor offline:** no status has come for 5 minutes, or for 3 of the monitor's update intervals if that's longer. (The Status section says so sooner, after the 3 intervals.)
+- **Monitor has no beam data:** its status still comes, but has said for 5 minutes that it has no beam and instrument data.
+- **Monitor working again:** one all-clear, once the monitor is back with its beam data. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead.
+
+Each is sent once, within about 30 seconds of being due. The site keeps the last one it announced in its database, so restarting it doesn't repeat an alert or lose the all-clear, and it counts the 5 minutes from its own start at the earliest. It says nothing until the monitor has sent its first status.
+
+Devices have the topic on unless they switch it off. These notifications, the all-clear included, are also sent in a device's quiet hours, whatever its "Still send warnings" says, unless "Monitor alerts during quiet hours" is switched off there; then none are sent in quiet hours, nor afterwards.
+
+Nothing here can report the whole server going down, or losing its network: the site goes down with it. Only something outside the server could.
+
 ## The ingest payload (version 1)
 
 `POST /ingest` with `Content-Type: application/json`, plus these headers:
@@ -237,7 +251,7 @@ The body is UTF-8 JSON, at most 64 KB:
 }
 ```
 
-Only `v`, `id` and `severity` are required; missing text fields are empty and `facts` an empty list. `topic` is at most 64 characters, and `url` must be `http://` or `https://`. `monitor_version` is up to 32 letters, digits, `.`, `+` and `-`. The site ignores unknown fields, and an `urgency` it doesn't know. A reply of 204 means the notification was accepted, including when its `id` was already seen. Other replies:
+Only `v`, `id` and `severity` are required; missing text fields are empty and `facts` an empty list. `topic` is at most 64 characters, and `url` must be `http://` or `https://`. A `topic` of `Monitor` is refused, as only the site sends those. `monitor_version` is up to 32 letters, digits, `.`, `+` and `-`. The site ignores unknown fields, and an `urgency` it doesn't know. A reply of 204 means the notification was accepted, including when its `id` was already seen. Other replies:
 
 - 400: a malformed payload
 - 401: a bad or stale signature
@@ -280,12 +294,13 @@ The code is in `push_site/`:
 | `prefs.py` | topics and quiet hours |
 | `push.py` | VAPID and sending |
 | `status.py` | the status payload |
+| `watch.py` | noticing that the monitor has gone quiet |
 | `__main__.py` | the command line |
 | `static/` | the web app |
 
 `tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
 
-A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database.
+A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, and any that saved its quiet hours in between have "Monitor alerts during quiet hours" on again.
 
 ### Trying it in a browser
 

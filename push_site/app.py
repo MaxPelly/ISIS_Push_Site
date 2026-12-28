@@ -21,16 +21,23 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from push_site import __version__
 from push_site.config import Config
-from push_site.prefs import BASE_TOPICS, KIND_COUNT, URGENCIES, parse_prefs, topic_info
+from push_site.prefs import (
+    BASE_TOPICS,
+    KIND_COUNT,
+    MONITOR_TOPIC,
+    URGENCIES,
+    parse_prefs,
+    topic_info,
+)
 from push_site.status import parse_status
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
+from push_site.watch import STALE_INTERVALS, Watch
 
 logger = logging.getLogger(__name__)
 
 # Every request this site accepts is small; MCR news text is the largest
 # thing the monitor sends.
 MAX_BODY = 64 * 1024
-STALE_INTERVALS = 3  # a status this many of its intervals old says the monitor's offline
 MAX_CLOCK_SKEW = 60  # seconds an ingest request's X-Timestamp may be off by
 SEVERITIES = ("info", "good", "warning", "attention")
 _ID_RE = re.compile(r"[0-9a-f-]{1,64}")  # the monitor sends uuid4s; ids also end up in URLs
@@ -70,6 +77,7 @@ STORE = web.AppKey("store", Store)
 # Called with each newly stored notification (fan-out to push subscribers);
 # it must not block or raise, since the notification is already stored.
 ON_NOTIFICATION = web.AppKey("on_notification", Callable[[dict], None])
+WATCH = web.AppKey("watch", Watch)
 # The last status rejection warned of, so a monitor resending the same bad status every few seconds warns once.
 STATUS_REJECTED = web.AppKey("status_rejected", dict)
 # How many refused invites aren't logged yet, and the timer until they may be: anyone can send them, so
@@ -91,7 +99,7 @@ def parse_notification(data: object) -> dict:
         if not isinstance(value, str):
             raise ValueError(f"bad {key}")
         n[key] = value
-    if len(n["topic"]) > MAX_TOPIC_LENGTH:
+    if len(n["topic"]) > MAX_TOPIC_LENGTH or n["topic"] == MONITOR_TOPIC:  # which only the site itself sends
         raise ValueError("bad topic")
     n["severity"] = data.get("severity")
     if n["severity"] not in SEVERITIES:
@@ -185,6 +193,7 @@ async def ingest_status(request: web.Request) -> web.Response:
     if not request.app[STORE].set_status(status):
         logger.debug("Ignored a status no newer than the one kept")
         raise web.HTTPConflict()
+    request.app[WATCH].heard(status)
     return web.Response(status=204)
 
 
@@ -445,6 +454,7 @@ def create_app(config: Config, store: Store, on_notification: Callable[[dict], N
     # TTL overriding no-cache) can keep serving the old ones.
     assets = hashlib.sha256(b"".join((STATIC / name).read_bytes() for name in ("app.js", "app.css")))
     app[INDEX] = (STATIC / "index.html").read_text().replace("{{assets}}", assets.hexdigest()[:12])
+    app[WATCH] = Watch(config, store, on_notification)
     app[STATUS_REJECTED] = {}
     app[INVITES_REFUSED] = {"count": 0, "timer": None}
     app.on_cleanup.append(_log_last_refused_invites)

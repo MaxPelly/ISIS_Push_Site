@@ -97,6 +97,29 @@ def test_what_the_page_says_of_health_and_versions():
     assert shown["hidden"] is True  # once the site can't be reached
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_loads_and_saves_the_quiet_hours_switches():
+    js = (STATIC / "app.js").read_text()
+    functions = [re.search(rf"^async function {name}\(.*?^}}", js, re.M | re.S)[0] for name in ("loadPrefs", "savePrefs")]
+    script = "\n".join(functions) + """
+      const TIMEZONE = "Europe/London", topics = [], nodes = {}, document = { querySelectorAll: () => [] };
+      const $ = (id) => nodes[id] ??= { replaceChildren() {} }, el = () => {};
+      let stored;
+      const api = async (method, path, body) => body ? void (stored = body) : stored;
+      const quiet = { start: "22:00", end: "07:00", timezone: TIMEZONE, warnings_only: true }, saved = [];
+      for (const chosen of [{}, { monitor: true }, { monitor: false }]) {
+        stored = { topics: [], quiet: { ...quiet, ...chosen } };
+        await loadPrefs();
+        await savePrefs({ preventDefault() {} });
+        saved.push(stored.quiet);
+      }
+      console.log(JSON.stringify(saved));
+    """
+    saved = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    quiet = {"start": "22:00", "end": "07:00", "timezone": "Europe/London", "warnings_only": True}
+    assert saved == [{**quiet, "monitor": on} for on in (True, True, False)]  # on if it was never chosen
+
+
 async def test_feed_tabs_come_from_the_topics_not_the_markup(site):
     html = await (await site.get("/")).text()
     js = await (await site.get("/static/app.js")).text()

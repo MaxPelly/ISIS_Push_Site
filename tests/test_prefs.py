@@ -14,7 +14,7 @@ def at(hour, minute=0):  # a summer UTC time; London is UTC+1
 
 
 def test_defaults_to_the_fixed_topics_without_quiet_hours():
-    assert DEFAULT_PREFS == {"topics": ["TS1", "TS2", "Muons", "MCR", "Summary"], "quiet": None}
+    assert DEFAULT_PREFS == {"topics": ["TS1", "TS2", "Muons", "MCR", "Summary", "Monitor"], "quiet": None}
 
 
 def test_topic_filter():
@@ -39,6 +39,18 @@ def test_quiet_hours_across_midnight(when, severity, warnings_only, sent):
     assert wants(prefs, {"topic": "TS1", "severity": severity}, when) is sent
 
 
+@pytest.mark.parametrize("warnings_only", [True, False])
+@pytest.mark.parametrize("severity", ["warning", "good"])  # an alert and the all-clear
+@pytest.mark.parametrize("switch, sent", [({}, True), ({"monitor": True}, True), ({"monitor": False}, False)])
+def test_monitor_alerts_in_quiet_hours_have_their_own_switch(warnings_only, severity, switch, sent):
+    prefs = parse_prefs({"topics": ["TS1", "Monitor"], "quiet": {**QUIET, "warnings_only": warnings_only, **switch}})
+    assert prefs["quiet"].get("monitor") == switch.get("monitor")
+    assert wants(prefs, {"topic": "Monitor", "severity": severity}, at(3)) is sent
+    assert wants(prefs, {"topic": "Monitor", "severity": severity}, at(12))
+    assert not wants({**prefs, "topics": ["TS1"]}, {"topic": "Monitor", "severity": severity}, at(12))
+    assert wants(prefs, {"topic": "TS1", "severity": "warning"}, at(3)) is warnings_only  # not the switch's
+
+
 def test_quiet_hours_within_a_day():
     prefs = parse_prefs({"topics": ["TS1"], "quiet": {**QUIET, "start": "09:00", "end": "17:00"}})
     assert not wants(prefs, {"topic": "TS1", "severity": "info"}, at(12))
@@ -57,6 +69,8 @@ def test_quiet_hours_within_a_day():
     {"topics": [], "quiet": {**QUIET, "timezone": "../../etc/passwd"}},
     {"topics": [], "quiet": {**QUIET, "timezone": None}},
     {"topics": [], "quiet": {**QUIET, "warnings_only": "yes"}},
+    {"topics": [], "quiet": {**QUIET, "monitor": "yes"}},
+    {"topics": [], "quiet": {**QUIET, "monitor": None}},
 ])
 def test_bad_prefs_are_refused(data):
     with pytest.raises(ValueError):
@@ -85,9 +99,10 @@ async def test_topics_and_feed_api(site):
     for i, topic in enumerate(["PEARL", "TS1", "WISH"]):
         await site.post("/ingest", **signed(payload(id=f"{i}", topic=topic)))
     topics = await (await api(site, "GET", "/api/topics", token=token)).json()
-    assert [t["id"] for t in topics] == ["TS1", "TS2", "Muons", "MCR", "Summary", "PEARL", "WISH"]
+    assert [t["id"] for t in topics] == ["TS1", "TS2", "Muons", "MCR", "Summary", "Monitor", "PEARL", "WISH"]
     assert topics[2] == {"id": "Muons", "label": "Muon beam", "instrument": False}
-    assert topics[5] == {"id": "PEARL", "label": "PEARL runs", "instrument": True}
+    assert topics[5] == {"id": "Monitor", "label": "Monitor problems", "instrument": False}
+    assert topics[6] == {"id": "PEARL", "label": "PEARL runs", "instrument": True}
     feed = await (await api(site, "GET", "/api/feed?limit=2", token=token)).json()
     assert [n["id"] for n in feed] == ["2", "1"]
     assert (await api(site, "GET", "/api/feed?limit=lots", token=token)).status == 400
