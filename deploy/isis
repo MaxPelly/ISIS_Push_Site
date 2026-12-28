@@ -7,7 +7,7 @@
 set -eu
 
 case "${1:-}" in
-    ''|--help)
+    ''|-h|--help)
         cat <<'USAGE'
 usage: isis invite [LABEL] [--uses N] [--days D] [--link-only]
        isis COMMAND [ARGUMENT ...]
@@ -19,6 +19,7 @@ esac
 
 # ssh sends one string, which the server's shell parses again, so each argument
 # goes in single quotes, where only a single quote is special: it becomes '\''.
+# That holds for bash, dash and zsh, but not fish or csh.
 remote=isis-push
 add() {
     rest=$1
@@ -35,7 +36,7 @@ add() {
 find_label=
 if [ "$1" = invite ]; then find_label=yes; fi
 for arg in "$@"; do
-    case $arg in --label|--label=*|--help) find_label= ;; esac
+    case $arg in --label|--label=*|-h|--help) find_label= ;; esac
 done
 
 if [ "$find_label" ]; then

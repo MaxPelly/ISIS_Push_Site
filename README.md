@@ -173,9 +173,12 @@ Send the link it prints. The person receiving it then does one of the following:
        User your-user-on-the-server
    ```
    Only you may be able to write to that file (`chmod 600 ~/.ssh/config`), or `ssh` refuses it. Test it with `ssh isis true && echo OK`, which should print `OK` without asking for a password. If it asks whether to trust the server's key, compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` (ssh-keygen(1)), run on the server from a device that already trusts it.
+
+   Your login shell on the server must be `bash`, `dash`, `zsh` or similar, not `fish` or `csh`, which read quotes differently: `ssh isis 'echo $0'` should print one of those names.
 2. **Copy the script** from the server's checkout (ssh(1)), once that has a release that includes it. `$PREFIX` is Termux's own directory; without one, as in iSH, it goes in `/usr/local/bin`.
    ```bash
-   ssh isis cat /opt/isis-push-site/deploy/isis > "${PREFIX:-/usr/local}/bin/isis" && chmod 755 "${PREFIX:-/usr/local}/bin/isis"
+   bin=${PREFIX:-/usr/local}/bin
+   ssh isis cat /opt/isis-push-site/deploy/isis > "$bin/isis.new" && chmod 755 "$bin/isis.new" && mv "$bin/isis.new" "$bin/isis"
    ```
    Test it with `isis --help`, which doesn't connect, then `isis devices`. If the first can't run because there's no `/bin/sh`, use `sh "$PREFIX/bin/isis" --help`, or try Termux's `termux-fix-shebang "$PREFIX/bin/isis"` (not checked here) and test it again.
 
@@ -183,12 +186,18 @@ To use another host, set `ISIS_HOST`, e.g. `ISIS_HOST=other isis devices`.
 
 **If you lose the phone,** on the server, from another device:
 
-1. Delete the phone's line from `~/.ssh/authorized_keys`, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"). `ssh-keygen -lf ~/.ssh/authorized_keys` lists the keys with their comments: check that the phone's is gone and that yours is still there. Before you log out, check that you can still log in from a second terminal.
-2. That stops new logins, but not a session that's already open. `pgrep -af 'sshd.*@'` lists those, and `kill PID` ends one (don't end your own).
-3. Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise.
-4. Run `isis-push devices`, and `isis-push revoke` for the phone itself and any you don't recognise.
+1. **Remove its key.** `ssh-keygen -lf ~/.ssh/authorized_keys` lists the keys' fingerprints and comments. Note the phone's fingerprint, then delete its line from that file, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"). List them again to check that the phone's is gone and yours is still there. Before you log out, check that you can still log in from a second terminal.
+2. **End its sessions,** as an open one still works without the key. `pgrep -u "$(id -un)" -af '^sshd'` lists every connection to your account. Yours starts with the number that `echo $PPID` prints in a shell you logged in to directly (not in `tmux`, say). `kill` all the others by their numbers.
+3. **List the keys again,** as an open session could have added one: `ssh-keygen -lf ~/.ssh/authorized_keys`, and the same for `~/.ssh/authorized_keys2` if it exists (sshd_config(5), "AuthorizedKeysFile"). Go by the fingerprints, as a comment can be faked. If you find one you don't recognise, delete it and go back to step 2.
+4. **Look for commands left running,** which ending a session doesn't stop: `ps -u "$USER" -o pid,lstart,args` shows when each started, and `crontab -l` lists scheduled ones. If you find one you don't recognise, `kill` it (or remove it with `crontab -e`) and go back to step 3.
+5. **Check whether the phone was used after you lost it.** If steps 2 to 4 found anything that wasn't yours, assume it was. If not, look for its fingerprint in `journalctl -t sshd -t sshd-session | grep 'Accepted publickey'` (the name depends on the OpenSSH version), with `sudo` before `journalctl` if you aren't in the `adm` group.
 
-Give each device its own SSH key, so that removing one doesn't lock out the others.
+   If it was used, **treat the whole account as compromised, not only the key.** The account can use `sudo` with your password, which a changed account can capture when you type it, so the whole server may be affected. Putting that right goes beyond these steps: don't type your password there, and do the rest from an account you trust.
+6. Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise.
+7. Run `isis-push devices`, and `isis-push revoke` for the phone itself and any you don't recognise.
+8. Remove the phone's key from any other server that accepts it.
+
+Give each device its own SSH key, so that removing one doesn't lock out the others, with a comment that names it: `ssh-keygen -t ed25519 -C "my phone"` (ssh-keygen(1)).
 
 ## The Status section
 

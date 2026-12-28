@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).parents[1] / "deploy" / "isis"
-SHELLS = [shell for shell in ("dash", "busybox ash", "bash") if shutil.which(shell.split()[0])]
+# On CI a missing shell fails its tests, so none is silently left out.
+SHELLS = [shell for shell in ("dash", "busybox ash", "bash") if "CI" in os.environ or shutil.which(shell.split()[0])]
 LABELS = [
     "Alex's phone", "'", "''a'", "$(id)", "`id`", "$HOME", "a; id", "a && id | id > f", '"', '"$(id)"', "\\", "\\\\", "\\'", "a\\n\\",
     "*", "~", "!!", "#1", "-", "-x", "--uses", "--label=a", "  two  spaces ", "\ttab", "Zoë 📱", "it’s",
@@ -59,6 +60,7 @@ def test_any_argument_arrives_as_it_is(isis, label):
     (["--label", "Alex's phone"], ["--label", "Alex's phone"]),
     (["--uses", "2", "--label=$(id)"], ["--uses", "2", "--label=$(id)"]),
     (["--help"], ["--help"]),
+    (["-h"], ["-h"]),
 ])
 def test_an_invite_label_can_be_given(isis, args, sent):
     run = isis("invite", *args)
@@ -73,7 +75,7 @@ def test_an_empty_label_is_refused_before_connecting(isis, args, typed):
     assert run.host is None
 
 
-@pytest.mark.parametrize("args", [[], ["--help"]])
+@pytest.mark.parametrize("args", [[], ["-h"], ["--help"]])
 def test_usage_is_shown_without_connecting(isis, args):
     run = isis(*args)
     assert run.returncode == 0 and run.stdout.startswith(b"usage: isis ")
