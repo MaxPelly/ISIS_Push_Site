@@ -300,7 +300,7 @@ The code is in `push_site/`:
 
 `tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
 
-A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, and any that saved its quiet hours in between have "Monitor alerts during quiet hours" on again. An alert announced before the rollback may be followed by a late all-clear after the upgrade.
+A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, nor do any that saved their settings in between from a page left open since before the first upgrade. Any that saved with quiet hours on in between have "Monitor alerts during quiet hours" on again. An alert announced before the rollback may be followed by a late all-clear after the upgrade.
 
 ### Trying it in a browser
 
