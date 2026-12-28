@@ -35,6 +35,13 @@ def _hhmm(value: object) -> dtime:
     return dtime(int(value[:2]), int(value[3:]))
 
 
+def parse_topics(value: object, what: str = "topics") -> list:
+    if not (isinstance(value, list) and len(value) <= MAX_TOPICS
+            and all(isinstance(t, str) and 0 < len(t) <= 64 for t in value)):
+        raise ValueError(f"bad {what}")
+    return sorted(set(value))
+
+
 def parse_prefs(data: object) -> dict:
     """Validated preferences from a client; raises ValueError if they don't fit.
 
@@ -44,10 +51,7 @@ def parse_prefs(data: object) -> dict:
     """
     if not isinstance(data, dict):
         raise ValueError("expected an object")
-    topics = data.get("topics")
-    if not (isinstance(topics, list) and len(topics) <= MAX_TOPICS
-            and all(isinstance(t, str) and 0 < len(t) <= 64 for t in topics)):
-        raise ValueError("bad topics")
+    topics = parse_topics(data.get("topics"))
     quiet = data.get("quiet")
     if quiet is not None:
         if not (isinstance(quiet, dict) and isinstance(quiet.get("warnings_only"), bool)
@@ -60,7 +64,7 @@ def parse_prefs(data: object) -> dict:
         except (TypeError, ValueError, KeyError, OSError):  # ZoneInfoNotFoundError is a KeyError
             raise ValueError("unknown timezone") from None
         quiet = {key: quiet[key] for key in ("start", "end", "timezone", "warnings_only", "monitor") if key in quiet}
-    return {"topics": sorted(set(topics)), "quiet": quiet}
+    return {"topics": topics, "quiet": quiet}
 
 
 def wants(prefs: dict, notification: dict, now: Optional[datetime] = None) -> bool:

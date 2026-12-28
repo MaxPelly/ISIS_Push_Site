@@ -80,11 +80,34 @@ def test_bad_prefs_are_refused(data):
 async def test_prefs_api(site):
     token = await signed_in(site)
     assert await (await api(site, "GET", "/api/prefs", token=token)).json() == DEFAULT_PREFS
-    new = {"topics": ["PEARL"], "quiet": {**QUIET, "extra": 1}}
+    new = {"topics": ["PEARL"], "offered": ["PEARL", "Monitor"], "quiet": {**QUIET, "extra": 1}}
     assert (await api(site, "PUT", "/api/prefs", new, token=token)).status == 204
     assert await (await api(site, "GET", "/api/prefs", token=token)).json() == {"topics": ["PEARL"], "quiet": QUIET}
     resp = await api(site, "PUT", "/api/prefs", {"topics": 5}, token=token)
     assert resp.status == 400 and await resp.text() == "bad topics"
+
+
+@pytest.mark.parametrize("before", [["TS1", "Monitor"], ["TS1"]])
+@pytest.mark.parametrize("chosen", [["TS2", "Monitor"], ["TS2"]])
+@pytest.mark.parametrize("offered, shown", [({}, False), ({"offered": ["TS1", "TS2"]}, False),
+                                            ({"offered": ["TS1", "Monitor"]}, True)])
+async def test_the_monitor_topic_is_kept_unless_the_page_showed_it(site, before, chosen, offered, shown):
+    """A page open since 2.1.0 has no checkbox for it, and sends no `offered`."""
+    token = await signed_in(site)
+    everything = {"offered": ["TS1", "TS2", "Monitor"]}
+    for body in ({"topics": before, "quiet": None, **everything}, {"topics": chosen, "quiet": None, **offered}):
+        assert (await api(site, "PUT", "/api/prefs", body, token=token)).status == 204
+    saved = (await (await api(site, "GET", "/api/prefs", token=token)).json())["topics"]
+    assert "TS2" in saved and "TS1" not in saved
+    assert ("Monitor" in saved) is ("Monitor" in (chosen if shown else before))
+
+
+@pytest.mark.parametrize("offered", [None, "Monitor", {"Monitor": 1}, [1], [["Monitor"]], [""], ["x" * 65], ["t"] * 201])
+async def test_bad_offered_topics_are_refused(site, offered):
+    token = await signed_in(site)
+    resp = await api(site, "PUT", "/api/prefs", {"topics": [], "quiet": None, "offered": offered}, token=token)
+    assert resp.status == 400 and await resp.text() == "bad offered topics"
+    assert await (await api(site, "GET", "/api/prefs", token=token)).json() == DEFAULT_PREFS
 
 
 async def test_topics_offered_include_ones_this_device_chose_that_have_gone(site):

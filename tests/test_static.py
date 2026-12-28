@@ -120,6 +120,26 @@ def test_the_page_loads_and_saves_the_quiet_hours_switches():
     assert saved == [{**quiet, "monitor": on} for on in (True, True, False)]  # on if it was never chosen
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_saves_which_topics_it_showed():
+    js = (STATIC / "app.js").read_text()
+    script = re.search(r"^async function savePrefs\(.*?^}", js, re.M | re.S)[0] + """
+      const boxes = [{ value: "TS1", checked: true }, { value: "Monitor", checked: false }], TIMEZONE = "UTC";
+      const document = { querySelectorAll: (which) => which === "input[name=topic]" ? boxes : null };
+      const $ = () => ({}), api = async (method, path, body) => console.log(JSON.stringify(body));
+      await savePrefs({ preventDefault() {} });
+    """
+    saved = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert saved == {"topics": ["TS1"], "offered": ["TS1", "Monitor"], "quiet": None}
+
+
+async def test_the_quiet_hours_switches_are_on_until_chosen(site):
+    html = await (await site.get("/")).text()
+    for name in ("quiet-warnings", "quiet-monitor"):
+        box = re.search(rf'<input type="checkbox" id="{name}"([^>]*)>', html)
+        assert box and box[1].split() == ["checked"]
+
+
 async def test_feed_tabs_come_from_the_topics_not_the_markup(site):
     html = await (await site.get("/")).text()
     js = await (await site.get("/static/app.js")).text()

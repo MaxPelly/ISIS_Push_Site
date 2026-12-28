@@ -184,13 +184,15 @@ async function loadPrefs() {
 
 async function savePrefs(event) {
   event.preventDefault();
-  const topics = [...document.querySelectorAll("input[name=topic]:checked")].map((input) => input.value);
+  const shown = [...document.querySelectorAll("input[name=topic]")];
+  const offered = shown.map((input) => input.value);  // so the site can tell a topic switched off from one not shown
+  const topics = shown.filter((input) => input.checked).map((input) => input.value);
   const quiet = $("quiet-on").checked ? {
     start: $("quiet-start").value, end: $("quiet-end").value, timezone: TIMEZONE,
     warnings_only: $("quiet-warnings").checked, monitor: $("quiet-monitor").checked,
   } : null;
   try {
-    await api("PUT", "/api/prefs", { topics, quiet });
+    await api("PUT", "/api/prefs", { topics, offered, quiet });
     $("prefs-status").textContent = "Saved.";
     $("quiet-tz").textContent = `Times are in ${TIMEZONE}.`;
   } catch (e) {

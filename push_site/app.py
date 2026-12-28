@@ -27,6 +27,7 @@ from push_site.prefs import (
     MONITOR_TOPIC,
     URGENCIES,
     parse_prefs,
+    parse_topics,
     topic_info,
 )
 from push_site.status import parse_status
@@ -388,11 +389,16 @@ async def get_prefs(request: web.Request, device_id: int) -> web.Response:
 
 @signed_in
 async def put_prefs(request: web.Request, device_id: int) -> web.Response:
+    """Save the preferences, and with them `offered`, the topics the page showed."""
+    data, store = await _json_object(request), request.app[STORE]
     try:
-        prefs = parse_prefs(await _json_object(request))
+        prefs, offered = parse_prefs(data), parse_topics(data.get("offered", []), "offered topics")
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
-    request.app[STORE].set_prefs(device_id, prefs)
+    if MONITOR_TOPIC not in offered:  # e.g. a page open since 2.1.0: the device didn't choose, so it's kept as it was
+        kept = {MONITOR_TOPIC}.intersection(store.prefs(device_id)["topics"])
+        prefs["topics"] = sorted({*prefs["topics"]} - {MONITOR_TOPIC} | kept)
+    store.set_prefs(device_id, prefs)
     return web.Response(status=204)
 
 
