@@ -174,11 +174,14 @@ Send the link it prints. The person receiving it then does one of the following:
    ```
    Only you may be able to write to that file (`chmod 600 ~/.ssh/config`), or `ssh` refuses it. Test it with `ssh isis true && echo OK`, which should print `OK` without asking for a password. If it asks whether to trust the server's key, compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` (ssh-keygen(1)), run on the server from a device that already trusts it.
 
-   Your login shell on the server must be `bash`, `dash`, `zsh` or similar, not `fish` or `csh`, which read quotes differently: `ssh isis 'echo $0'` should print one of those names.
-2. **Copy the script** from the server's checkout (ssh(1)), once that has a release that includes it. `$PREFIX` is Termux's own directory; without one, as in iSH, it goes in `/usr/local/bin`.
+   Your login shell on the server can be `bash`, `dash`, `zsh` or `fish`, but not `csh`.
+2. **Copy the script** from the server's checkout (ssh(1)), once that has a release that includes it. In Termux, whose own directory is `$PREFIX`:
    ```bash
-   bin=${PREFIX:-/usr/local}/bin
-   ssh isis cat /opt/isis-push-site/deploy/isis > "$bin/isis.new" && chmod 755 "$bin/isis.new" && mv "$bin/isis.new" "$bin/isis"
+   ssh isis cat /opt/isis-push-site/deploy/isis > "$PREFIX/bin/isis.new" && chmod 755 "$PREFIX/bin/isis.new" && mv "$PREFIX/bin/isis.new" "$PREFIX/bin/isis"
+   ```
+   In iSH:
+   ```bash
+   ssh isis cat /opt/isis-push-site/deploy/isis > /usr/local/bin/isis.new && chmod 755 /usr/local/bin/isis.new && mv /usr/local/bin/isis.new /usr/local/bin/isis
    ```
    Test it with `isis --help`, which doesn't connect, then `isis devices`. If the first can't run because there's no `/bin/sh`, use `sh "$PREFIX/bin/isis" --help`, or try Termux's `termux-fix-shebang "$PREFIX/bin/isis"` (not checked here) and test it again.
 
@@ -192,7 +195,7 @@ To use another host, set `ISIS_HOST`, e.g. `ISIS_HOST=other isis devices`.
 `YOU` is your username on the server.
 
 1. **Remove its key.** Open `~YOU/.ssh/authorized_keys` itself, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"), and delete the phone's line and any you don't recognise. Do the same for `~YOU/.ssh/authorized_keys2` if it exists (sshd_config(5), "AuthorizedKeysFile"). If you're working in your own account, check that you can still log in from a second terminal before you log out.
-2. **End open sessions,** which still work without the key. `pgrep -u YOU -af '^sshd'` lists every connection to the account. Yours is the number that `echo $PPID` prints in a shell you logged in to directly (not in `tmux`, say). `kill` the others by their numbers, run `pgrep` again, and `kill -KILL` any that stay. As root by another way in, end them all.
+2. **End open sessions,** which still work without the key. `pgrep -u YOU -af '^sshd'` lists every connection to the account. Yours is the one that names your terminal: `@pts/3` if `tty` (run outside `tmux`) prints `/dev/pts/3`. `kill` the others by their numbers, run `pgrep` again, and `kill -KILL` any that stay. As root by another way in, end them all.
 3. **Remove its access to the site.** Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise. Then run `isis-push devices`, and `isis-push revoke` for the phone and any you don't recognise.
 4. **Remove its key from any other server** that accepts it.
 
