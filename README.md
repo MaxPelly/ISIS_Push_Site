@@ -39,7 +39,7 @@ phones ──HTTPS──► Caddy (TLS) ──► 127.0.0.1:8765 ─────
 
 ## Setup
 
-The site runs as its own user, `isis-push`, so a compromise can't act as the monitor's user. Its code is a root-owned checkout in `/opt/isis-push-site`, its config and the shared secret are in `/etc/isis-push-site`, and its database and VAPID key are in `/var/lib/isis-push-site`, which systemd creates. The monitor reaches it through `/run/isis-push-site/ingest.sock`, as a member of the `isis-ingest` group. The site needs Python 3.12+ and a public HTTPS name, e.g. `push.example.org`, pointing at the server. Run these as an account that can use `sudo`.
+The site runs as its own user, `isis-push`, so a compromise can't act as the monitor's user. Its code is a root-owned checkout in `/opt/isis-push-site`, its config and the shared secret are in `/etc/isis-push-site`, and its database and VAPID key are in `/var/lib/isis-push-site`, which systemd creates. The monitor reaches it through `/run/isis-push-site/ingest.sock`, as a member of the `isis-ingest` group. The site needs Python 3.12+ with SQLite 3.35+, and a public HTTPS name, e.g. `push.example.org`, pointing at the server. Run these as an account that can use `sudo`.
 
 1. **Install the code** (a release tag, as root, so the site can't change it):
    ```bash
