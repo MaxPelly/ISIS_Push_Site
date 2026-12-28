@@ -184,20 +184,19 @@ Send the link it prints. The person receiving it then does one of the following:
 
 To use another host, set `ISIS_HOST`, e.g. `ISIS_HOST=other isis devices`.
 
-**If you lose the phone,** on the server, from another device:
+**If you lose the phone,** first decide whether someone could have used it: it could have been unlocked, with an SSH session open or a key that needs no passphrase (or that `ssh-agent` already holds).
 
-1. **Remove its key.** `ssh-keygen -lf ~/.ssh/authorized_keys` lists the keys' fingerprints and comments. Note the phone's fingerprint, then delete its line from that file, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"). List them again to check that the phone's is gone and yours is still there. Before you log out, check that you can still log in from a second terminal.
-2. **End its sessions,** as an open one still works without the key. `pgrep -u "$(id -un)" -af '^sshd'` lists every connection to your account. Yours starts with the number that `echo $PPID` prints in a shell you logged in to directly (not in `tmux`, say). `kill` all the others by their numbers.
-3. **List the keys again,** as an open session could have added one: `ssh-keygen -lf ~/.ssh/authorized_keys`, and the same for `~/.ssh/authorized_keys2` if it exists (sshd_config(5), "AuthorizedKeysFile"). Go by the fingerprints, as a comment can be faked. If you find one you don't recognise, delete it and go back to step 2.
-4. **Look for commands left running,** which ending a session doesn't stop: `ps -u "$USER" -o pid,lstart,args` shows when each started, and `crontab -l` lists scheduled ones. If you find one you don't recognise, `kill` it (or remove it with `crontab -e`) and go back to step 3.
-5. **Check whether the phone was used after you lost it.** If steps 2 to 4 found anything that wasn't yours, assume it was. If not, look for its fingerprint in `journalctl -t sshd -t sshd-session | grep 'Accepted publickey'` (the name depends on the OpenSSH version), with `sudo` before `journalctl` if you aren't in the `adm` group.
+- **If so, or if you're unsure,** treat your account on the server as compromised. Someone in it could have set a trap for your `sudo` password, and nothing you can check from inside the account rules that out, so don't type your password there. Do the steps below as root by another way in: the server's console, or another administrator's account. If you've used `sudo` in the account since losing the phone, they may already have the password, and with it the whole server. Cleaning or replacing the account goes beyond this README.
+- **If not,** do them from another device, in your own account.
 
-   If it was used, **treat the whole account as compromised, not only the key.** The account can use `sudo` with your password, which a changed account can capture when you type it, so the whole server may be affected. Putting that right goes beyond these steps: don't type your password there, and do the rest from an account you trust.
-6. Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise.
-7. Run `isis-push devices`, and `isis-push revoke` for the phone itself and any you don't recognise.
-8. Remove the phone's key from any other server that accepts it.
+`YOU` is your username on the server.
 
-Give each device its own SSH key, so that removing one doesn't lock out the others, with a comment that names it: `ssh-keygen -t ed25519 -C "my phone"` (ssh-keygen(1)).
+1. **Remove its key.** Open `~YOU/.ssh/authorized_keys` itself, which has one key per line (sshd(8), "AUTHORIZED_KEYS FILE FORMAT"), and delete the phone's line and any you don't recognise. Do the same for `~YOU/.ssh/authorized_keys2` if it exists (sshd_config(5), "AuthorizedKeysFile"). If you're working in your own account, check that you can still log in from a second terminal before you log out.
+2. **End open sessions,** which still work without the key. `pgrep -u YOU -af '^sshd'` lists every connection to the account. Yours is the number that `echo $PPID` prints in a shell you logged in to directly (not in `tmux`, say). `kill` the others by their numbers, run `pgrep` again, and `kill -KILL` any that stay. As root by another way in, end them all.
+3. **Remove its access to the site.** Run `isis-push invites`, and `isis-push cancel` for any whose link was on the phone or that you don't recognise. Then run `isis-push devices`, and `isis-push revoke` for the phone and any you don't recognise.
+4. **Remove its key from any other server** that accepts it.
+
+Give each device its own SSH key, so that removing one doesn't lock out the others, with a comment that names it: `ssh-keygen -t ed25519 -C "my phone"`. Give the key a passphrase when it asks (`ssh-keygen -p` adds one to an existing key; ssh-keygen(1)), and the phone a screen lock: they are what protect the server if the phone is lost.
 
 ## The Status section
 
