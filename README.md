@@ -244,7 +244,7 @@ The code is in `push_site/`:
 | `__main__.py` | the command line |
 | `static/` | the web app |
 
-`tests/monitor_payloads.json` holds what the monitor really sends, so the tests catch the two drifting apart. When the monitor's messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
+`tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
 
 A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database.
 
@@ -259,4 +259,4 @@ Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and set `__version__` to `X.Y.Z`.
 2. Commit, then tag and push: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
 
-The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.
+The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, `sudo install -m 755 /opt/isis-push-site/deploy/isis-push /usr/local/bin/isis-push` as in its step 4 (if you edited the wrapper's paths, edit them again), and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.

@@ -292,9 +292,11 @@ def test_the_monitors_own_urgency_comes_first():
 @pytest.mark.parametrize("failure, error", [
     (None, None),
     (WebPushException("gone", response=MagicMock(status=410)), "HTTP 410: it has unsubscribed"),
+    (WebPushException("not found", response=MagicMock(status=404)), "HTTP 404: it has unsubscribed"),
     (WebPushException("bad key", response=MagicMock(status=403)), "HTTP 403"),
-    (WebPushException("no response"), "WebPushException"),
+    (WebPushException("secret"), "WebPushException"),
     (aiohttp.ClientConnectionError("https://fcm.googleapis.com/secret"), "ClientConnectionError"),
+    (UnicodeError("label too long: secret"), "UnicodeError"),
 ])
 async def test_a_test_push_reports_what_happened(store, vapid, failure, error):
     add_device(store, "https://fcm.googleapis.com/a", topics=[])  # sent whatever its topics
@@ -303,6 +305,7 @@ async def test_a_test_push_reports_what_happened(store, vapid, failure, error):
     assert json.loads(send.await_args.args[1])["title"] == "🔔 Test notification"
     assert send.await_args.kwargs["headers"] == {"Urgency": "high"}
     assert result == error if error is None else result.startswith(error) and "secret" not in result
+    assert bool(store.push_targets()) == ("unsubscribed" not in (error or ""))  # dropped only once it has gone
 
 
 async def test_each_test_push_has_its_own_id(store, vapid):

@@ -10,9 +10,9 @@ No config change, but the install step changes: after checking out the tag, run 
 
 - New admin commands: `invites` lists the links that can still be used, `cancel` cancels one, and `test` sends a device a test notification.
 - `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2"). A link partly used before the upgrade counts from the upgrade on: the next device to join is #1, or has no number if it takes the last use.
-- `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of text, and loses any surrounding spaces.
+- `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of at most 100 characters, without bidirectional control characters (which can disguise it), and loses any surrounding spaces.
 - Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute, and when the site stops.
-- An admin command that finds the database locked, or is given an impossible device id, says so in one line rather than with a traceback.
+- An admin command that finds the database locked, or is given an impossible device id, says so without a traceback.
 - The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
 - The versions in the page footer are only shown once signed in.
 - `/ingest` takes an optional `urgency`, `high` or `normal`, for the push. Without it, the site works it out as before.

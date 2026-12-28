@@ -24,6 +24,10 @@ from push_site.config import ConfigError, load_config, read_ingest_secret
 from push_site.push import Pusher, generate_vapid_key, load_vapid_key, public_key
 from push_site.storage import INVITE_ID_LENGTH, Store
 
+MAX_LABEL = 100  # characters
+# They reorder the text around them, so a label could pass for another.
+BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
 
 def build_app(config, store: Store) -> web.Application:
     """The app with its push worker running alongside it."""
@@ -155,7 +159,10 @@ def _positive(kind):
 
 
 def _device_id(value: str) -> int:
-    number = int(value)
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
     if not 0 < number < 2**63:  # SQLite's largest integer
         raise argparse.ArgumentTypeError("must be an id, as `devices` shows")
     return number
@@ -164,9 +171,12 @@ def _device_id(value: str) -> int:
 def _label(value: str) -> str:
     """One line of text: the lists show one device or invite a line. Without
     the space a phone's keyboard adds after a word."""
-    if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in value):
-        raise argparse.ArgumentTypeError("must be one line of text")
-    return value.strip()
+    label = value.strip()
+    if (not 0 < len(label) <= MAX_LABEL or BIDI_CONTROLS.search(value)
+            or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in value)):
+        raise argparse.ArgumentTypeError(
+            f"must be one line of at most {MAX_LABEL} characters, without bidirectional control characters")
+    return label
 
 
 def _invite_id(value: str) -> str:
@@ -187,7 +197,7 @@ def main(argv=None) -> None:
 
     command("serve", "run the web server")
     sub = command("invite", "print a new invite link")
-    sub.add_argument("--label", type=_label, required=True, help="who or what it's for, shown by `devices`")
+    sub.add_argument("--label", type=_label, required=True, help=f"who or what it's for, shown by `devices` (at most {MAX_LABEL} characters)")
     sub.add_argument("--uses", type=_positive(int), default=1, help="how many devices may use it (default 1)")
     sub.add_argument("--days", type=_positive(float), default=7, help="how long it's valid for (default 7)")
     sub.add_argument("--link-only", action="store_true", help="print only the link, e.g. for a script to share")

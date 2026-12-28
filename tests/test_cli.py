@@ -112,10 +112,10 @@ def test_stray_spaces_in_labels_are_ignored(ini, tmp_path, capsys):
 
 @pytest.mark.parametrize("command", ["revoke", "test"])
 @pytest.mark.parametrize("device_id", ["0", "-1", str(2**63), "x"])
-def test_impossible_device_ids_are_refused(ini, command, device_id):
+def test_impossible_device_ids_are_refused(ini, capsys, command, device_id):
     with pytest.raises(SystemExit) as exc:
         main([command, str(ini), device_id])
-    assert exc.value.code == 2
+    assert exc.value.code == 2 and "must be an id, as `devices` shows" in capsys.readouterr().err
 
 
 def test_the_largest_device_id_is_only_unknown(ini):
@@ -198,14 +198,20 @@ def test_test_push(ini, tmp_path, capsys):
             main(["test", str(ini), "1"])
 
 
-@pytest.mark.parametrize("label", ["", " ", "a\nb", "a\x1b[2J", "a\u2028b", "a\udcff"])
-def test_labels_are_one_line_of_text(ini, label):
+@pytest.mark.parametrize("label", ["", " ", "a\nb", "a\x1b[2J", "a\u2028b", "a\udcff", "a" * 101,
+                                   *(f"a{c}b" for c in "\u061c\u200e\u200f\u202a\u202e\u2066\u2069")])
+def test_labels_are_one_short_line_of_text(ini, capsys, label):
     with pytest.raises(SystemExit):
         main(["invite", str(ini), "--label", label])
+    assert "must be one line of at most 100 characters" in capsys.readouterr().err
 
 
 def test_labels_may_be_emoji(ini):
     main(["invite", str(ini), "--label", "👩‍💻 Zoë’s phone"])
+
+
+def test_labels_may_be_100_characters(ini):
+    main(["invite", str(ini), "--label", " " + "a" * 100 + " "])
 
 
 @pytest.mark.parametrize("args", [["--uses", "0"], ["--days", "-1"], ["--days", "nan"], []])

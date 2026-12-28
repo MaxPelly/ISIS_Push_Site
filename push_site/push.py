@@ -188,9 +188,12 @@ class Pusher:
             if exc.response is None:
                 return type(exc).__name__
             status = exc.response.status
-            return f"HTTP {status}" + (": it has unsubscribed, so open the app on it and turn notifications on again"
-                                       if status in (404, 410) else "")
-        except (aiohttp.ClientError, TimeoutError) as exc:  # no message: it may hold the endpoint, which is a secret
+            if status not in (404, 410):
+                return f"HTTP {status}"
+            self.store.delete_endpoint(target["endpoint"], target["device_id"])
+            return f"HTTP {status}: it has unsubscribed, so open the app on it and turn notifications on again"
+        # UnicodeError: a host that can't be IDNA-encoded. No message: it may hold the endpoint, which is a secret.
+        except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:
             return type(exc).__name__
         return None
 
