@@ -1,0 +1,3 @@
+# What builds the package: the same bound as pyproject.toml's [build-system].
+# It's an input to the lock files, because the install builds without isolation.
+setuptools>=68
