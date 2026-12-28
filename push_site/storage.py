@@ -180,17 +180,18 @@ class Store:
         Devices that share an invite are numbered: "Group A #1", "Group A #2"."""
         now = time.time() if now is None else now
         with self.db:
-            row = self.db.execute(
-                "SELECT label, uses_left, redeemed FROM invites WHERE token_hash = ? AND uses_left > 0 AND expires_at > ?",
+            # Checked and used up in one statement, as a command may cancel it at any moment.
+            rows = self.db.execute(
+                "UPDATE invites SET uses_left = uses_left - 1, redeemed = redeemed + 1 "
+                "WHERE token_hash = ? AND uses_left > 0 AND expires_at > ? RETURNING label, uses_left, redeemed",
                 (_hash(invite), now),
-            ).fetchone()
-            if row is None:
+            ).fetchall()
+            if not rows:
                 return None
-            self.db.execute("UPDATE invites SET uses_left = uses_left - 1, redeemed = redeemed + 1 WHERE token_hash = ?",
-                            (_hash(invite),))
+            row = rows[0]
             self.db.execute("DELETE FROM invites WHERE uses_left <= 0")
             shared = row["uses_left"] + row["redeemed"] > 1
-            label = f"{row['label']} #{row['redeemed'] + 1}" if shared else row["label"]
+            label = f"{row['label']} #{row['redeemed']}" if shared else row["label"]
             token = secrets.token_urlsafe(32)
             self.db.execute(
                 "INSERT INTO devices (token_hash, label, created_at, last_seen, prefs) VALUES (?, ?, ?, ?, ?)",
@@ -247,9 +248,12 @@ class Store:
             "EXISTS (SELECT 1 FROM subscriptions WHERE device_id = devices.id) AS push FROM devices ORDER BY id"
         ).fetchall()
 
-    def delete_device(self, device_id: int) -> bool:
+    def delete_device(self, device_id: int, label: Optional[str] = None) -> bool:
+        """Delete a device, if a `label` is given only while that's its label;
+        False if there was none to delete."""
         with self.db:
-            return self.db.execute("DELETE FROM devices WHERE id = ?", (device_id,)).rowcount == 1
+            return self.db.execute("DELETE FROM devices WHERE id = ? AND label = COALESCE(?, label)",
+                                   (device_id, label)).rowcount == 1
 
     def set_subscription(self, device_id: int, endpoint: str, p256dh: str, auth: str) -> None:
         """Save a device's push subscription, replacing its old one, and any

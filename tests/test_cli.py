@@ -71,6 +71,23 @@ def test_invites_and_cancel(ini, capsys):
         main(["cancel", str(ini), "%"])
 
 
+def test_revoke_wont_delete_a_device_given_the_id_since(ini, tmp_path, monkeypatch):
+    store = Store(tmp_path / "push.db")
+    store.redeem_invite(store.create_invite("Old", uses=1, ttl=60))
+    read_label = Store.device_label
+
+    def then_reused(self, device_id):
+        label = read_label(self, device_id)
+        store.delete_device(device_id)
+        store.redeem_invite(store.create_invite("New", uses=1, ttl=60))
+        return label
+    monkeypatch.setattr(Store, "device_label", then_reused)
+    with pytest.raises(SystemExit, match="Device 1 is no longer 'Old'; it wasn't revoked"):
+        main(["revoke", str(ini), "1"])
+    assert [(d["id"], d["label"]) for d in store.devices()] == [(1, "New")]
+    store.close()
+
+
 def test_test_push(ini, tmp_path, capsys):
     main(["vapid", str(ini)])
     with pytest.raises(SystemExit, match="No device 1"):

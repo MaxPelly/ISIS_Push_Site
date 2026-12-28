@@ -115,7 +115,8 @@ def revoke(config, store: Store, args) -> None:
     # A new device can be given a revoked one's id, so one picked from an old list may not be the one meant.
     if args.label is not None and args.label != label:
         raise SystemExit(f"Device {args.device_id} is {label!r}, not {args.label!r}; it wasn't revoked.")
-    store.delete_device(args.device_id)
+    if not store.delete_device(args.device_id, label):  # the site or another command got there first
+        raise SystemExit(f"Device {args.device_id} is no longer {label!r}; it wasn't revoked.")
     print(f"Device {args.device_id} ({label}) revoked.")
 
 

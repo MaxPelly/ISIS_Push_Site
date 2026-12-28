@@ -9,7 +9,7 @@ its notes are copied from the matching section below.
 No config change, but the install step changes: after checking out the tag, run both `pip install` steps in the README's Setup and its `chmod`, install `deploy/isis-push` again as in step 4 (the old one refuses the new commands), then restart the site. Do the same for every later upgrade.
 
 - New admin commands: `invites` lists the links that can still be used, `cancel` cancels one, and `test` sends a device a test notification.
-- `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2").
+- `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2"). A link partly used before the upgrade counts from the upgrade on: the next device to join is #1, or has no number if it takes the last use.
 - `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of text.
 - Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute, and when the site stops.
 - The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
