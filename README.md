@@ -218,8 +218,8 @@ Values the monitor couldn't read, e.g. while a PV or an instrument's IOC is down
 The site sends its own notifications, under the topic "Monitor problems", when the monitor can't send any:
 
 - **Monitor offline:** no status has come for 5 minutes, or for 3 of the monitor's update intervals if that's longer. (The Status section says so sooner, after the 3 intervals.)
-- **Monitor has no beam data:** its status still comes, but has said for 5 minutes that it has no beam and instrument data.
-- **Monitor working again:** one all-clear, once the monitor is back with its beam data. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead.
+- **Monitor has no beam data:** its status still comes, but its beam and instrument data has been down for 5 minutes (or the time above, if that's longer). A connection that keeps dropping counts as down until it has held for a minute.
+- **Monitor working again:** one all-clear, once the monitor has been back with its beam data for a minute. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead. A monitor with no beam data source set gets its all-clear after 5 minutes of steady statuses.
 
 Each is sent once, within about 30 seconds of being due. The site keeps the last one it announced in its database, so restarting it doesn't repeat an alert or lose the all-clear, and it counts the 5 minutes from its own start at the earliest. It says nothing until the monitor has sent its first status.
 
@@ -300,7 +300,7 @@ The code is in `push_site/`:
 
 `tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
 
-A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, and any that saved its quiet hours in between have "Monitor alerts during quiet hours" on again.
+A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, and any that saved its quiet hours in between have "Monitor alerts during quiet hours" on again. An alert announced before the rollback may be followed by a late all-clear after the upgrade.
 
 ### Trying it in a browser
 

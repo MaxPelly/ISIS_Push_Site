@@ -7,6 +7,7 @@ the all-clear.
 """
 import asyncio
 import logging
+import math
 import time
 import uuid
 from datetime import datetime, timezone
@@ -20,7 +21,8 @@ logger = logging.getLogger(__name__)
 
 STALE_INTERVALS = 3  # a status this many of its intervals old says the monitor's offline
 OFFLINE_AFTER = 300  # seconds without a status before that's announced (or STALE_INTERVALS, if longer)
-FEED_DOWN_AFTER = 300  # seconds the monitor's beam data has to be down for
+FEED_DOWN_AFTER = 300  # seconds the monitor's beam data has to be down for (or the offline limit, if longer)
+FEED_UP_AFTER = 60  # seconds it has to be connected without a break to be back: a connection may drop at once
 CHECK_INTERVAL = 30  # seconds
 FEED_DOWN_HEALTH = ("disconnected", "error", "reconnecting")  # health.beam without beam data
 
@@ -41,42 +43,45 @@ class Watch:
         self._config, self._store, self._on_notification, self._clock = config, store, on_notification, clock
         self._announced = store.monitor_state()
         kept = store.status()
-        self._limit = _limit(kept[0]) if kept else None  # seconds without a status that mean offline; None before the first
+        # Seconds without a status that leave a gap in them (_limit() for offline); none do before the first ever.
+        self._stale = STALE_INTERVALS * kept[0]["interval_s"] if kept else math.inf
         self._heard_at = clock()  # when the last status came, or the site started
-        self._back_at: Optional[float] = None  # when they began to come, since the site started or the monitor was offline
-        self._feed_up = False  # whether the last status said so
-        # When the feed went down, by `clock` and as Unix time; only "connected" or a time offline ends it.
+        # What the last status said of the feed (OK, FEED_DOWN or neither), and since when without a change or a gap.
+        self._feed, self._feed_since = None, clock()
+        # When the feed went down, by `clock` and as Unix time; only FEED_UP_AFTER of OK or a time offline ends it.
         self._feed_down: Optional[Tuple[float, float]] = None
 
     def heard(self, status: dict) -> None:
         """Take note of a status that has just come."""
         now = self._clock()
-        if self._back_at is None or now - self._heard_at >= self._limit:
-            self._back_at, self._feed_down = now, None
-        self._heard_at, self._limit = now, _limit(status)
-        feed = status["health"].get("beam")
-        self._feed_up = feed == "connected"
-        if self._feed_up:
+        health = status["health"].get("beam")
+        feed = OK if health == "connected" else FEED_DOWN if health in FEED_DOWN_HEALTH else "neither"
+        if feed != self._feed or now - self._heard_at >= self._stale:
+            self._feed, self._feed_since = feed, now
+        if now - self._heard_at >= self._limit() or feed == OK and now - self._feed_since >= FEED_UP_AFTER:
             self._feed_down = None
-        elif feed in FEED_DOWN_HEALTH and self._feed_down is None:
+        if feed == FEED_DOWN and self._feed_down is None:
             self._feed_down = now, time.time()
+        self._heard_at, self._stale = now, STALE_INTERVALS * status["interval_s"]
+
+    def _limit(self) -> float:
+        return max(OFFLINE_AFTER, self._stale)
 
     def _state(self) -> str:
         """The state to have announced: the last one until it's known to have
-        changed, so there's no all-clear while the feed is, or may be, down."""
-        now = self._clock()
-        if self._limit is None:
-            return self._announced
-        if now - self._heard_at >= self._limit:
+        changed. Only offline is judged by silence, the feed by the time
+        between statuses."""
+        if self._clock() - self._heard_at >= self._limit():
             return OFFLINE
-        if self._back_at is None:
-            return self._announced
-        if self._feed_down:
-            return FEED_DOWN if now - self._feed_down[0] >= FEED_DOWN_AFTER else self._announced
-        if self._feed_up:
+        said_for = self._heard_at - self._feed_since
+        if self._feed == FEED_DOWN and self._heard_at - self._feed_down[0] >= max(FEED_DOWN_AFTER, self._limit()):
+            return FEED_DOWN
+        if self._feed == OK and said_for >= FEED_UP_AFTER:
             return OK
-        # Neither up nor down: a monitor that's starting, or one without a feed, which is back once it has stayed so.
-        return OK if self._announced == OFFLINE and now - self._back_at >= FEED_DOWN_AFTER else self._announced
+        # A monitor that says neither, e.g. without a feed, is back once it has stayed so.
+        if self._announced == OFFLINE and not self._feed_down and said_for >= FEED_DOWN_AFTER:
+            return OK
+        return self._announced
 
     def check(self) -> None:
         """Announce the state, if it has changed."""
@@ -103,10 +108,6 @@ class Watch:
                 self.check()
             except Exception:  # e.g. a locked database; never let one stop the later checks
                 logger.exception("Checking on the monitor failed")
-
-
-def _limit(status: dict) -> float:
-    return max(OFFLINE_AFTER, STALE_INTERVALS * status["interval_s"])
 
 
 def _when(ts: float) -> str:

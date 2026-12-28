@@ -1,12 +1,14 @@
 """The watch on the monitor, with a clock the tests move."""
 import asyncio
 import sqlite3
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from push_site import push, watch
 from push_site.__main__ import build_app
+from push_site.app import WATCH, create_app
 from push_site.push import generate_vapid_key, push_urgency
 from push_site.status import parse_status
 from push_site.storage import Store
@@ -47,9 +49,9 @@ class Site:
             self.watch.check()
         return [next(state for state, title in TITLES.items() if n["title"] == title) for n in self.sent[before:]]
 
-    def run(self, feed, seconds):
-        """What's announced over `seconds` of a status every 10."""
-        return [state for _ in range(seconds // 10) for state in self.status(feed) + self.wait(9)]
+    def run(self, feed, seconds, every=10, interval_s=30):
+        """What's announced over `seconds` of a status every so many, the first at once."""
+        return [state for _ in range(seconds // every) for state in self.status(feed, interval_s) + self.wait(every - 1)]
 
 
 @pytest.fixture
@@ -59,69 +61,156 @@ def site(tmp_path):
     site.store.close()
 
 
+DOWN = ["disconnected", "error", "reconnecting"]
+NEITHER = ["unknown", "starting", None]
+
+
 def test_offline_after_300s_and_one_all_clear(site):
     assert site.status() == []
     assert site.wait(298) == [] and site.wait(1) == [OFFLINE]
     assert site.wait(10_000) == []
-    assert site.status() == [OK]
+    assert site.run("connected", 60) == [] and site.status() == [OK]
     assert site.run("connected", 1000) == []
 
 
 def test_offline_waits_for_three_of_a_long_interval(site):
     site.status(interval_s=200)
-    assert site.wait(598) == [] and site.wait(1) == [OFFLINE]
-    site.status(interval_s=200)
     site.restart()  # which takes the interval from the status it kept
     assert site.wait(599) == [] and site.wait(1) == [OFFLINE]
+    site.run("connected", 400, 200, 200)
+    assert site.sent.pop()["title"] == TITLES[OK]
+    assert site.wait(399) == [] and site.wait(1) == [OFFLINE]
 
 
-@pytest.mark.parametrize("feed", ["disconnected", "error", "reconnecting"])
+@pytest.mark.parametrize("feed", DOWN)
 def test_feed_down_after_300s_and_one_all_clear(site, feed):
     assert site.run("connected", 100) == []
-    assert site.run(feed, 290) == site.status(feed) == site.wait(8) == []
-    assert site.wait(1) == [FEED_DOWN]
+    assert site.run(feed, 300) == [] and site.status(feed) == [FEED_DOWN]
     assert site.run(feed, 1000) == []
-    assert site.status("connected") == [OK]
+    assert site.run("connected", 60) == [] and site.status() == [OK]
     assert site.run("connected", 1000) == []
 
 
-def test_only_connected_ends_the_feed_being_down(site):
-    for feed in ("disconnected", "error", "reconnecting", "unknown", None):
-        assert site.run(feed, 50) == []
-    assert site.run("disconnected", 50) == [FEED_DOWN]
-    assert site.run("unknown", 1000) == site.run(None, 1000) == []  # nor the alert
-    assert site.status("connected") == [OK]
+def test_the_ways_of_being_down_count_together(site):
+    for feed in DOWN:
+        assert site.run(feed, 100) == []
+    assert site.status("error") == [FEED_DOWN]
 
 
-@pytest.mark.parametrize("feed", ["unknown", None, "disabled"])
-def test_a_monitor_without_a_feed_is_no_alert(site, feed):
-    assert site.run(feed, 2000) == []
-
-
-def test_a_flapping_feed_starts_again_each_time(site):
+def test_a_feed_that_keeps_dropping_is_down(site):
+    """Connected for up to 50s at a time: announced once, with no all-clear until it stays connected."""
     for _ in range(5):
-        assert site.run("disconnected", 290) == [] and site.run("connected", 10) == []
+        assert site.run("disconnected", 10) == [] and site.run("connected", 50) == []
+    assert site.status("disconnected") == [FEED_DOWN]
+    for _ in range(50):
+        assert site.run("connected", 60) == [] and site.run("disconnected", 10) == []
+    assert site.run("connected", 60) == [] and site.status() == [OK]
 
 
-def test_a_brief_connection_between_checks_counts(site):
+def test_a_feed_connected_for_60s_was_only_briefly_down(site):
+    for _ in range(10):
+        assert site.run("disconnected", 290) == [] and site.run("connected", 70) == []
+    assert site.run("disconnected", 300) == [] and site.status("disconnected") == [FEED_DOWN]
+
+
+def test_a_drop_between_checks_still_breaks_the_connection(site):
+    site.run("disconnected", 310)
+    site.run("connected", 50)
+    site.watch.heard(parse_status(status(health={"beam": "disconnected"})))  # and back before the next check
+    assert site.run("connected", 60) == [] and site.status() == [OK]
+
+
+def test_a_feed_is_not_announced_while_connected(site):
     site.run("disconnected", 290)
-    site.watch.heard(parse_status(status(health={"beam": "connected"})))
-    assert site.run("disconnected", 290) == [] and site.run("disconnected", 10) == [FEED_DOWN]
-    site.watch.heard(parse_status(status(health={"beam": "connected"})))  # and gone again before the next check
-    assert site.run("disconnected", 1000) == []  # no all-clear while it's down, nor the same alert again
+    assert site.run("connected", 50) == []  # past 300s since it went down
+    assert site.status("disconnected") == [FEED_DOWN]
+
+
+def test_silence_does_not_make_a_feed_up(site):
+    site.run("disconnected", 310)
+    assert site.status("connected") == site.wait(80) == []  # one status, however long ago
+    assert site.status("connected") == [OK]  # two, with no more than an ordinary wait between them
+
+
+def test_a_gap_breaks_the_connection(site):
+    site.run("disconnected", 310)
+    site.run("connected", 50)  # the last 10s before the end of this
+    assert site.wait(80) == [] and site.run("connected", 60) == [] and site.status() == [OK]
+
+
+def test_silence_does_not_make_a_feed_down(site):
+    site.run("disconnected", 290)
+    assert site.wait(289) == [] and site.wait(1) == [OFFLINE]
+
+
+def test_a_gap_short_of_offline_leaves_the_feed_down_since_it_went(site):
+    site.run("disconnected", 100)
+    assert site.wait(200) == [] and site.status("disconnected") == [FEED_DOWN]
+
+
+def test_a_monitor_that_says_down_once_and_stops_is_only_offline(site):
+    site.status("disconnected")
+    assert site.wait(1000) == [OFFLINE]
+
+
+def test_a_long_interval_needs_its_offline_limit_of_the_feed_down(site):
+    """One sample every 600s: down for as long as three of them take."""
+    for _ in range(3):  # a single sample is no alert
+        assert site.run("disconnected", 600, 600, 600) == [] and site.run("connected", 1200, 600, 600) == []
+    assert site.run("disconnected", 1800, 600, 600) == [] and site.status("disconnected", 600) == [FEED_DOWN]
+    assert site.wait(599) == site.status("connected", 600) == site.wait(599) == []
+    assert site.status("connected", 600) == [OK]
+
+
+@pytest.mark.parametrize("feed", NEITHER)
+def test_neither_up_nor_down_is_no_alert_and_no_all_clear_for_the_feed(site, feed):
+    assert site.run(feed, 2000) == site.run("disconnected", 290) == site.run(feed, 1000) == []
+    assert site.status("disconnected") == [FEED_DOWN]  # it was never back
+    assert site.run(feed, 1000) == []
+    assert site.run("connected", 60) == [] and site.status() == [OK]
+
+
+@pytest.mark.parametrize("feed", NEITHER)
+def test_back_without_a_feed_is_an_all_clear_once_it_has_stayed_so(site, feed):
+    site.status(feed)
+    assert site.wait(300) == [OFFLINE]
+    assert site.run(feed, 300) == [] and site.status(feed) == [OK]
+    assert site.run(feed, 1000) == []
+
+
+def test_back_without_a_feed_isnt_judged_by_silence(site):
+    site.status("unknown")
+    site.wait(300)
+    site.run("unknown", 290)
+    assert site.wait(200) == []
+
+
+@pytest.mark.parametrize("feed", ["unknown", "connected"])
+def test_a_crash_looping_monitor_is_not_back(site, feed):
+    site.status(feed)
+    site.wait(300)
+    for _ in range(20):
+        assert site.run(feed, 50) == [] and site.wait(80) == []  # a gap of 90s
+    assert site.run("unknown", 10) == site.run("connected", 50) == site.run("unknown", 290) == []
+
+
+def test_an_ordinary_wait_is_no_gap(site):
+    site.status("unknown")
+    site.wait(300)
+    assert site.run("unknown", 356, 89) == [] and site.status("unknown") == [OK]
+
+
+def test_back_with_a_long_interval_is_an_all_clear(site):
+    """The gap that starts again is 3 of the monitor's own intervals."""
+    site.status("unknown", 200)
+    assert site.wait(600) == [OFFLINE]
+    assert site.run("unknown", 400, 200, 200) == [] and site.status("unknown", 200) == [OK]
 
 
 def test_from_feed_down_to_offline_and_back(site):
     site.run("disconnected", 310)
     assert site.wait(1000) == [OFFLINE]
-    assert site.status("connected") == [OK]
-    assert site.run("connected", 1000) == []
-
-
-def test_offline_comes_first(site):
-    """With the feed down for as long, only offline is announced."""
-    site.status("disconnected")
-    assert site.wait(1000) == [OFFLINE]
+    assert site.run("connected", 400) == [OK]
 
 
 @pytest.mark.parametrize("before", ["connected", "disconnected"])
@@ -129,21 +218,22 @@ def test_back_with_the_feed_down_is_never_an_all_clear(site, before):
     site.status(before)
     assert site.wait(1000) == [OFFLINE]
     assert site.run("unknown", 20) == []  # starting
-    assert site.run("disconnected", 290) == [] and site.run("disconnected", 10) == [FEED_DOWN]
-    assert site.status("connected") == [OK]
+    assert site.run("disconnected", 300) == [] and site.status("disconnected") == [FEED_DOWN]
+    assert site.run("connected", 400) == [OK]
+
+
+def test_back_with_the_feed_down_then_unknown_is_no_all_clear(site):
+    site.status()
+    site.wait(300)
+    assert site.status("disconnected") == site.run("unknown", 1000) == []
+    assert site.run("connected", 400) == [OK]
 
 
 def test_back_starting_then_connected_is_one_all_clear(site):
     site.status()
     site.wait(300)
-    assert site.run("unknown", 20) == [] and site.run("connected", 400) == [OK]
-
-
-def test_back_without_a_feed_is_an_all_clear_once_it_has_stayed_so(site):
-    site.status("unknown")
-    assert site.wait(300) == [OFFLINE]
-    assert site.run("unknown", 290) == [] and site.run("unknown", 10) == [OK]
-    assert site.run("unknown", 1000) == []
+    assert site.run("unknown", 20) == site.run("connected", 60) == []
+    assert site.run("connected", 400) == [OK]
 
 
 def test_no_status_ever_is_no_alert(site):
@@ -164,24 +254,25 @@ def test_a_restart_counts_the_feed_from_the_next_status(site):
     site.run("disconnected", 290)
     site.restart()
     assert site.wait(20) == []
-    assert site.run("disconnected", 290) == [] and site.run("disconnected", 10) == [FEED_DOWN]
+    assert site.run("disconnected", 300) == [] and site.status("disconnected") == [FEED_DOWN]
 
 
-def test_a_restart_while_offline(site):
+@pytest.mark.parametrize("feed, seconds", [("connected", 60), ("unknown", 300)])
+def test_a_restart_while_offline(site, feed, seconds):
     site.status()
     site.wait(300)
     site.restart()
     assert site.wait(1000) == []
     site.restart()
-    assert site.run("connected", 400) == [OK]
+    assert site.wait(50) == site.run(feed, seconds) == [] and site.status(feed) == [OK]
 
 
 def test_a_restart_while_the_feed_is_down(site):
     site.run("disconnected", 310)
     site.restart()
-    assert site.wait(100) == [] and site.run("unknown", 1000) == [] and site.run("disconnected", 1000) == []
+    assert site.wait(80) == site.run("unknown", 1000) == site.run("disconnected", 1000) == []
     site.restart()
-    assert site.status("connected") == [OK]
+    assert site.run("connected", 60) == [] and site.status() == [OK]
     site.restart()
     assert site.run("connected", 1000) == []
 
@@ -198,7 +289,7 @@ def test_what_the_notifications_say(site, monkeypatch):
     site.wait(300)
     monkeypatch.setattr(watch.time, "time", lambda: 5.0)  # when the feed is first down
     site.run("disconnected", 310)
-    site.status("connected")
+    site.run("connected", 70)
     offline, feed_down, clear = site.sent
     assert offline["text"] == ("Nothing has come from the beam monitor since <1000000>. No beam, experiment, MCR news or "
                                "daily summary notifications are being sent until it's back.")
@@ -239,11 +330,34 @@ async def test_an_error_doesnt_stop_later_checks(site, caplog, monkeypatch):
     assert "Checking on the monitor failed" in caplog.text
 
 
+async def test_it_checks_within_about_30s_of_an_alert_being_due(site, monkeypatch):
+    slept = []
+
+    async def sleep(seconds):
+        if site.sent or len(slept) > 400:
+            raise asyncio.CancelledError
+        slept.append(seconds)
+        site.now += seconds
+    site.status()
+    site.wait(54)  # so that no check falls when it's due
+    due = site.now + 245
+    monkeypatch.setattr(watch.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await site.watch.run()
+    assert due <= site.now <= due + 30 and min(slept) >= 1  # nor does it spin
+
+
+def test_a_clock_change_doesnt_count_as_time(site):
+    app = create_app(site.config, site.store, site.sent.append, "BPublicKey")
+    assert app[WATCH]._clock is time.monotonic
+
+
 async def test_the_site_watches_the_monitor_and_pushes(tmp_path, aiohttp_client, monkeypatch):
     """The whole site: a status over /ingest/status, silence, a push, and a clean stop."""
     monkeypatch.setattr("push_site.app.over_ingest_socket", lambda request: True)  # the test client talks TCP
     monkeypatch.setattr(watch, "OFFLINE_AFTER", 0)
     monkeypatch.setattr(watch, "STALE_INTERVALS", 0.05)
+    monkeypatch.setattr(watch, "FEED_UP_AFTER", 0)
     monkeypatch.setattr(watch, "CHECK_INTERVAL", 0.01)
     generate_vapid_key(tmp_path / "vapid.pem")
     store = Store(tmp_path / "push.db")

@@ -8,7 +8,7 @@ its notes are copied from the matching section below.
 
 No config change. The database gains a table, and every device the "Monitor problems" topic, the first time this version opens it. 2.1.0 still works on it, but a device that joins under 2.1.0 after a rollback has to switch the topic on itself once upgraded again.
 
-- The site sends a notification when the monitor has gone quiet for 5 minutes, or has had no beam data for 5 minutes, and one when it's working again. Every device gets them, in quiet hours too: each can switch off the topic, "Monitor problems", or only "Monitor alerts during quiet hours". See "When the monitor goes quiet" in the README. The whole server going down still goes unreported.
+- The site sends a notification when the monitor has gone quiet for 5 minutes, or has had no beam data for 5 minutes (a connection that keeps dropping counts), and one when it has been working again for a minute. Every device gets them, in quiet hours too: each can switch off the topic, "Monitor problems", or only "Monitor alerts during quiet hours". See "When the monitor goes quiet" in the README. The whole server going down still goes unreported.
 - A phone that was offline gets only the latest notification for each beam, and for the monitor, rather than each one it missed (a Web Push `Topic` header).
 - `/ingest` refuses the topic `Monitor`, which is now the site's own.
 - A push to an endpoint whose host name can't be encoded is logged as a failure in one line, without the endpoint, and an endpoint with an empty port is refused.
