@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import os
+import uuid
 from collections import Counter
 from pathlib import Path
 from typing import Optional
@@ -177,7 +178,8 @@ class Pusher:
     async def send_test(self, target: dict) -> Optional[str]:
         """Push a test notification to one device, whatever its preferences:
         None if the push service took it, or else what went wrong."""
-        data = push_payload({"id": "test", "emoji": "🔔", "title": "Test notification",
+        # Its own id each time: a repeated one would replace the last notification, perhaps silently.
+        data = push_payload({"id": str(uuid.uuid4()), "emoji": "🔔", "title": "Test notification",
                              "text": "Notifications work on this device.", "severity": "info"})
         try:
             async with aiohttp.ClientSession() as session:

@@ -13,6 +13,7 @@ from py_vapid import Vapid02
 from pywebpush import WebPushException
 
 from push_site import push
+from push_site.app import parse_notification
 from push_site.config import ConfigError
 from push_site.push import Pusher, push_payload
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
@@ -300,4 +301,16 @@ async def test_a_test_push_reports_what_happened(store, vapid, failure, error):
     with patch.object(push, "webpush_async", new=AsyncMock(side_effect=failure)) as send:
         result = await Pusher(store, vapid, SUBJECT).send_test(store.push_targets()[0])
     assert json.loads(send.await_args.args[1])["title"] == "🔔 Test notification"
+    assert send.await_args.kwargs["headers"] == {"Urgency": "high"}
     assert result == error if error is None else result.startswith(error) and "secret" not in result
+
+
+async def test_each_test_push_has_its_own_id(store, vapid):
+    add_device(store, "https://fcm.googleapis.com/a")
+    pusher = Pusher(store, vapid, SUBJECT)
+    with patch.object(push, "webpush_async", new=AsyncMock()) as send:
+        for _ in range(2):
+            await pusher.send_test(store.push_targets()[0])
+    first, second = (json.loads(call.args[1])["id"] for call in send.await_args_list)
+    assert first != second  # the service worker's tag, so the second doesn't replace the first
+    assert parse_notification(payload(id=first))["id"] == first
