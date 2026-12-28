@@ -255,11 +255,11 @@ async def test_the_site_watches_the_monitor_and_pushes(tmp_path, aiohttp_client,
         assert sent.empty()  # no status yet
         assert (await client.post("/ingest/status", **signed(status(interval_s=1)))).status == 204
         args, kwargs = await asyncio.wait_for(sent.get(), 2)
-        assert "Monitor offline" in args[1] and kwargs["headers"] == {"Urgency": "high"}
+        assert "Monitor offline" in args[1] and kwargs["headers"] == {"Urgency": "high", "Topic": "Monitor"}
         newer = status(interval_s=60, generated_at="2026-10-13T10:32:30+00:00")
         assert (await client.post("/ingest/status", **signed(newer))).status == 204
         args, kwargs = await asyncio.wait_for(sent.get(), 2)
-        assert "Monitor working again" in args[1] and kwargs["headers"] == {"Urgency": "normal"}
+        assert "Monitor working again" in args[1] and kwargs["headers"] == {"Urgency": "normal", "Topic": "Monitor"}
         await client.close()
     assert not [t for t in asyncio.all_tasks() if "Watch.run" in repr(t)]
     store.close()

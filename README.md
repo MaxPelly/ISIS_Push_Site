@@ -259,7 +259,7 @@ Only `v`, `id` and `severity` are required; missing text fields are empty and `f
 - 413: a body over 64 KB
 - 503: the database was busy (e.g. with an admin command); retry
 
-A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. It's sent with the `urgency` given, or without one as high urgency for warnings, attention, MCR news and a beam coming back on, and normal for the rest. A push service keeps trying an offline device for an hour. Tapping a push opens the app at that notification's feed entry.
+A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. It's sent with the `urgency` given, or without one as high urgency for warnings, attention, MCR news and a beam coming back on, and normal for the rest. A push service keeps trying an offline device for an hour. A push for TS1, TS2, Muons or Monitor also has a `Topic` header ([RFC 8030, section 5.4](https://www.rfc-editor.org/rfc/rfc8030#section-5.4)) naming it, so that a newer one replaces one still waiting and the device gets only the latest of each. So the monitor may use the beams' topics only for messages that give the beam's state. Tapping a push opens the app at that notification's feed entry.
 
 ## The status payload (version 1)
 
