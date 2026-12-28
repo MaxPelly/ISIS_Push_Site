@@ -11,7 +11,7 @@ No config change, but the install step changes: after checking out the tag, run 
 - New admin commands: `invites` lists the links that can still be used, `cancel` cancels one, and `test` sends a device a test notification.
 - `devices` shows whether each device has notifications on and how many topics. Devices that share an invite are numbered ("Group A #2").
 - `invite --link-only` prints only the link, `revoke --label` refuses if the device's label isn't the one given, and `revoke` prints the label. An invite's label must be one line of text.
-- Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute.
+- Each device that joins is logged with its id and label, and refused invites are counted in the log at most once a minute, and when the site stops.
 - The Status section says when the monitor has lost its beam and instrument data or can't read the MCR news.
 - The versions in the page footer are only shown once signed in.
 - `/ingest` takes an optional `urgency`, `high` or `normal`, for the push. Without it, the site works it out as before.

@@ -1,11 +1,11 @@
 """The aiohttp application."""
+import asyncio
 import base64
 import binascii
 import hashlib
 import hmac
 import json
 import logging
-import math
 import re
 import socket
 import sqlite3
@@ -72,7 +72,8 @@ STORE = web.AppKey("store", Store)
 ON_NOTIFICATION = web.AppKey("on_notification", Callable[[dict], None])
 # The last status rejection warned of, so a monitor resending the same bad status every few seconds warns once.
 STATUS_REJECTED = web.AppKey("status_rejected", dict)
-# Refused invites not yet logged, and when one last was: anyone can send them, so they mustn't flood the log.
+# How many refused invites aren't logged yet, and the timer until they may be: anyone can send them, so
+# they mustn't flood the log.
 INVITES_REFUSED = web.AppKey("invites_refused", dict)
 REFUSED_LOG_INTERVAL = 60  # seconds
 
@@ -255,12 +256,31 @@ def _set_device_cookie(response: web.Response, token: str) -> None:
                         secure=True, httponly=True, samesite="Strict")
 
 
-def _log_refused_invite(app: web.Application) -> None:
-    refused, now = app[INVITES_REFUSED], time.monotonic()
-    refused["count"] = refused.get("count", 0) + 1
-    if now - refused.get("logged_at", -math.inf) >= REFUSED_LOG_INTERVAL:
+def _count_refused_invite(app: web.Application) -> None:
+    refused = app[INVITES_REFUSED]
+    refused["count"] += 1
+    if refused["timer"] is None:
+        _log_refused_invites(refused)
+
+
+def _log_refused_invites(refused: dict) -> None:
+    """Log the refused invites not logged yet. If there are any, the next are
+    only counted until REFUSED_LOG_INTERVAL later, when this runs again."""
+    refused["timer"] = None
+    if refused["count"]:
         logger.warning(f"Refused {refused['count']} invalid, used up or expired invite(s) since last logged")
-        refused.update(count=0, logged_at=now)
+        refused["count"] = 0
+        refused["timer"] = asyncio.get_running_loop().call_later(REFUSED_LOG_INTERVAL, _log_refused_invites, refused)
+
+
+async def _log_last_refused_invites(app: web.Application) -> None:
+    """At shutdown, log the rest without waiting."""
+    refused = app[INVITES_REFUSED]
+    if refused["timer"]:
+        refused["timer"].cancel()
+        _log_refused_invites(refused)
+    if refused["timer"]:  # set again by logging
+        refused["timer"].cancel()
 
 
 async def redeem(request: web.Request) -> web.Response:
@@ -270,7 +290,7 @@ async def redeem(request: web.Request) -> web.Response:
     store = request.app[STORE]
     token = store.redeem_invite(invite) if isinstance(invite, str) and TOKEN_RE.fullmatch(invite) else None
     if token is None:
-        _log_refused_invite(request.app)
+        _count_refused_invite(request.app)
         raise web.HTTPForbidden(text="This invite is invalid, used up or expired.")
     device_id = store.device_for_token(token)
     logger.info(f"Device {device_id} joined: {store.device_label(device_id)!r}")
@@ -425,7 +445,8 @@ def create_app(config: Config, store: Store, on_notification: Callable[[dict], N
     assets = hashlib.sha256(b"".join((STATIC / name).read_bytes() for name in ("app.js", "app.css")))
     app[INDEX] = (STATIC / "index.html").read_text().replace("{{assets}}", assets.hexdigest()[:12])
     app[STATUS_REJECTED] = {}
-    app[INVITES_REFUSED] = {}
+    app[INVITES_REFUSED] = {"count": 0, "timer": None}
+    app.on_cleanup.append(_log_last_refused_invites)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_post("/ingest", ingest)
     app.router.add_post("/ingest/status", ingest_status)

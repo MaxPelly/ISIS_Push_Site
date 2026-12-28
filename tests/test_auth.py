@@ -45,14 +45,39 @@ async def test_joining_is_logged_without_the_tokens(site, caplog):
 
 
 async def test_refused_invites_are_logged_at_most_once_a_minute(site, caplog, monkeypatch):
-    now = 1000.0
-    monkeypatch.setattr(app_module, "time", MagicMock(monotonic=lambda: now))
-    for _ in range(5):
-        await api(site, "POST", "/api/redeem", {"invite": "x" * 43})
-    assert caplog.text.count("Refused") == 1 and "Refused 1 " in caplog.text
-    now += app_module.REFUSED_LOG_INTERVAL
-    await api(site, "POST", "/api/redeem", {"invite": "x" * 43})
-    assert caplog.text.count("Refused") == 2 and "Refused 5 " in caplog.text
+    loop = MagicMock()
+    monkeypatch.setattr(app_module, "asyncio", MagicMock(get_running_loop=lambda: loop))
+
+    async def refuse(times):
+        for _ in range(times):
+            await api(site, "POST", "/api/redeem", {"invite": "x" * 43})
+
+    def a_minute_later():
+        (delay, callback, *args), _ = loop.call_later.call_args
+        assert delay == app_module.REFUSED_LOG_INTERVAL
+        loop.call_later.reset_mock()
+        callback(*args)
+
+    def logged():
+        counts = [int(r.getMessage().split()[1]) for r in caplog.records if r.getMessage().startswith("Refused")]
+        caplog.clear()
+        return counts
+
+    await refuse(5)
+    assert logged() == [1]
+    a_minute_later()
+    assert logged() == [4]  # the rest, though no more came
+    await refuse(2)
+    assert logged() == []
+    a_minute_later()
+    assert logged() == [2]
+    a_minute_later()
+    assert logged() == [] and not loop.call_later.called  # nothing more to wait for
+    await refuse(3)
+    assert logged() == [1]
+    await site.server.close()
+    assert logged() == [2]  # the rest, at shutdown
+    assert loop.call_later.return_value.cancel.called
 
 
 @pytest.mark.parametrize("origin", [None, "https://evil.example", "http://push.example.org"])

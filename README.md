@@ -146,7 +146,7 @@ isis-push revoke 3               # sign device 3 out
 - `invite --link-only` prints only the link, for a script to pass on.
 - `revoke 3 --label "Alex's phone"` revokes device 3 only if that's its label. A new device can be given a revoked one's id, so use it if your list of devices may be out of date.
 - `test` ignores the device's topics and quiet hours. It reports whether the push service took the notification, which isn't proof that the device showed it.
-- `journalctl -u isis-push-site` shows each device that joins, and at most once a minute how many invites were refused.
+- `journalctl -u isis-push-site` shows each device that joins, and at most once a minute (and when the site stops) how many invites were refused.
 
 To let accounts without full `sudo` (such as the monitor's user) run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`.
 
