@@ -1,7 +1,13 @@
 import hashlib
 import json
+import re
+import shutil
+import subprocess
+
+import pytest
 
 from push_site import __version__
+from push_site.app import STATIC
 from tests.helpers import payload, signed
 
 
@@ -53,6 +59,32 @@ async def test_page_shows_the_monitors_health(site):
     html = await (await site.get("/")).text()
     js = await (await site.get("/static/app.js")).text()
     assert 'id="status-health"' in html and "healthText(status.health)" in js
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_what_the_page_says_of_health_and_versions():
+    js = (STATIC / "app.js").read_text()
+    functions = [re.search(rf"^function {name}\(.*?^}}", js, re.M | re.S)[0]
+                 for name in ("healthText", "showVersion", "statusFailed")]
+    script = "\n".join(functions) + """
+      const nodes = {}, siteVersion = "2.1.0", statusReceived = null;
+      const $ = (id) => nodes[id] ??= { classList: { add() {} } };
+      const version = (monitor) => { showVersion(monitor); return $("version").textContent; };
+      statusFailed({});
+      console.log(JSON.stringify({
+        health: [["connected", "connected"], ["disconnected", "connected"], ["reconnecting", "connected"],
+                 ["connected", "error"], ["error", "error"], ["connected", "disabled"]]
+          .map(([beam, mcr]) => healthText({ beam, mcr })).concat(healthText({})),
+        versions: [version(""), version("1.4.0")],
+        hidden: $("status-health").hidden,
+      }));
+    """
+    shown = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    beam = "The monitor has lost its beam and instrument data, so it can't send beam or run notifications until that's back."
+    mcr = "The monitor can't read the MCR news."
+    assert shown["health"] == ["", beam, beam, mcr, f"{beam} {mcr}", "", ""]
+    assert shown["versions"] == ["ISIS Push Site v2.1.0", "ISIS Push Site v2.1.0 · ISIS Beam Monitor v1.4.0"]
+    assert shown["hidden"] is True  # once the site can't be reached
 
 
 async def test_feed_tabs_come_from_the_topics_not_the_markup(site):

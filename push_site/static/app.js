@@ -393,6 +393,7 @@ function statusFailed(e) {
     return;
   }
   $("status").classList.add("stale");
+  $("status-health").hidden = true;  // as when it's stale
   const age = $("status-age");
   age.classList.add("offline");
   age.textContent = statusReceived === null ? "Couldn't read the status."
