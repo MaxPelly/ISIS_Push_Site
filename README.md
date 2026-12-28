@@ -54,7 +54,7 @@ The site runs as its own user, `isis-push`, so a compromise can't act as the mon
    ```
    `pip` runs as root here, so it installs in two steps:
    - The first installs the exact versions in `requirements.txt`. pip refuses any download whose hash isn't listed there, and any source package, whose build would run its code as root. See pip's [Secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/) page, which also covers `--no-deps`.
-   - The second adds the site itself and downloads nothing. `--no-build-isolation` makes it build with the setuptools the first step installed, rather than fetching one that isn't checked. That option is described on the [pip install](https://pip.pypa.io/en/stable/cli/pip_install/) page, not on Secure installs.
+   - The second adds the site itself and downloads nothing. `--no-build-isolation` makes it build with the setuptools the first step installed, rather than fetching one that isn't checked (in the trial below, run it without that option and with `-v` to see the download). That option is described on the [pip install](https://pip.pypa.io/en/stable/cli/pip_install/) page, not on Secure installs.
 
    Try both in a throwaway virtual environment first, without `sudo`:
    ```bash
@@ -244,4 +244,4 @@ Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and set `__version__` to `X.Y.Z`.
 2. Commit, then tag and push: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
 
-The release workflow checks the tag matches `__version__`, runs the tests and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, run both of Setup's `pip install` steps again if `requirements.txt` changed, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site).
+The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.
