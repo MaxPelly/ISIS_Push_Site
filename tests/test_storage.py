@@ -240,7 +240,7 @@ def test_devices_from_2_1_0_get_the_monitor_topic_once(tmp_path, monkeypatch):
     store = Store(path)
     assert [store.prefs(i) for i in (1, 2, 3)] == [
         {"topics": ["MCR", "TS1", "Monitor"], "quiet": quiet}, {"topics": ["Monitor"], "quiet": None}, before[2]]
-    assert store.monitor_state() == "ok"
+    assert store.monitor_state() is None
     store.set_prefs(1, before[0])  # switched off
     store.close()
     store = Store(path)

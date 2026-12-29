@@ -164,10 +164,10 @@ class Store:
                 self.db.execute("INSERT OR REPLACE INTO monitor_state (id, announced) VALUES (1, ?)", (monitor_state,))
         return inserted
 
-    def monitor_state(self) -> str:
-        """The state of the monitor last announced; "ok" before the first."""
+    def monitor_state(self) -> Optional[str]:
+        """The state of the monitor last announced, if any has been."""
         row = self.db.execute("SELECT announced FROM monitor_state").fetchone()
-        return row["announced"] if row else "ok"
+        return row["announced"] if row else None
 
     def feed(self, limit: int) -> List[dict]:
         """The newest `limit` notifications, newest first."""

@@ -190,10 +190,10 @@ def _invite_id(value: str) -> str:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="python -m push_site")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
     def command(name: str, help: str) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=help)
+        sub = subparsers.add_parser(name, help=help)
         sub.add_argument("config", type=Path, help="path to push_site.ini")
         return sub
 
@@ -228,9 +228,9 @@ def main(argv=None) -> None:
             if args.command == "serve":
                 serve(config, store)
             else:
-                commands = {"invite": invite, "invites": invites, "cancel": cancel,
+                handlers = {"invite": invite, "invites": invites, "cancel": cancel,
                             "devices": devices, "revoke": revoke, "test": test_push}
-                commands[args.command](config, store, args)
+                handlers[args.command](config, store, args)
         finally:
             store.close()
     except ConfigError as exc:

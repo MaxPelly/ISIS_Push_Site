@@ -351,6 +351,7 @@ function updateRows(container, rows, render) {
 }
 
 // What the monitor says it can't read just now, which a fresh status doesn't otherwise show.
+// The values are watch.py's FEED_DOWN_HEALTH.
 function healthText(health) {
   const down = (component) => ["disconnected", "reconnecting", "error"].includes(health[component]);
   return [
