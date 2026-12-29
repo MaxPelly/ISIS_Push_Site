@@ -396,9 +396,11 @@ async def put_prefs(request: web.Request, device_id: int) -> web.Response:
         prefs, offered = parse_prefs(data), parse_topics(data.get("offered", []), "offered topics")
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
-    if MONITOR_TOPIC not in offered:  # e.g. a page open since 2.1.0: the device didn't choose, so it's kept as it was
-        kept = {MONITOR_TOPIC}.intersection(store.prefs(device_id)["topics"])
-        prefs["topics"] = sorted({*prefs["topics"]} - {MONITOR_TOPIC} | kept)
+    # Those the page didn't show, e.g. as it was opened before they were offered: the device
+    # didn't choose, so each is kept as it was, on or off.
+    unseen = {MONITOR_TOPIC, *OPT_IN_TOPICS}.difference(offered)
+    kept = unseen.intersection(store.prefs(device_id)["topics"])
+    prefs["topics"] = sorted({*prefs["topics"]} - unseen | kept)
     store.set_prefs(device_id, prefs)
     return web.Response(status=204)
 

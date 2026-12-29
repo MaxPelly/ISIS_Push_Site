@@ -49,7 +49,7 @@ NOTIFICATIONS = {
     "experiment finished": messages.experiment_finished("PEARL", rb_number="2610403", runs=4, uah=400.0,
                                                         duration=40 * HOUR, partial=True, time_now=NOW),
     "diamond off": messages.beam_change("Diamond", prev_state="high", new_state="off", beam_val=0.2, prev_val=300.1,
-                                        high_threshold=200.0, time_in_prev_state=2 * HOUR, time_now=NOW, unit="mA"),
+                                        high_threshold=240.0, time_in_prev_state=2 * HOUR, time_now=NOW, unit="mA"),
 }
 
 

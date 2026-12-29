@@ -231,7 +231,7 @@ Give each device its own SSH key, so that removing one doesn't lock out the othe
 
 ## Diamond's beam
 
-The monitor can also watch Diamond Light Source's stored beam (its README has the setting). Upgrade this site before turning that on, as 2.3.0 and older refuse a status with a fourth beam, and turn it off before rolling the site back to one of those. Diamond then has its own place in the Status section, in mA, and a line in the daily summary.
+The monitor can also watch Diamond Light Source's stored beam (its README has the setting). Upgrade this site before turning that on, as 2.3.0 and older refuse a status with a fourth beam, and turn it off before rolling the site back to one of those. Diamond then has its own place in the Status section, in mA, and a line in the daily summary, for everyone who gets that, opted in or not.
 
 Its notifications are opt-in: no device gets them until "Diamond beam" is ticked in its topics. The topic appears there once the monitor has sent its first Diamond notification, which it does as soon as it has a reading (reopen the app to see it).
 

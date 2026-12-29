@@ -8,7 +8,7 @@ its notes are copied from the matching section below.
 
 To have the monitor watch Diamond's beam, upgrade this site first, then the monitor, then turn it on there: 2.3.0 and older refuse a status with a fourth beam. Before rolling the site back to one of those, turn it off again. There is no config or database change.
 
-- Diamond Light Source's stored beam, if the monitor watches it, is shown in the Status section, which also says if the monitor has lost that data ("Monitor problems" doesn't cover it). Its notifications are opt-in: each device can choose the "Diamond beam" topic, which appears once the monitor has sent its first one.
+- Diamond Light Source's stored beam, if the monitor watches it, is shown in the Status section, which also says if the monitor has lost that data ("Monitor problems" doesn't cover it). Its notifications are opt-in: each device can choose the "Diamond beam" topic, which appears once the monitor has sent its first one (close and reopen the app to see it).
 - The monitor's status may have up to 4 beams, rather than 3, and give each one's `unit`, "µA" or "mA" (µA if left out), which the Status section shows. TS1, TS2 and Muons are shown as before.
 - The README gives the upgrade steps as commands to paste, under "Upgrading" rather than in "Releases".
 - For development: the fixed topics, with their labels and kinds, are one table in `prefs.py`, and a failed push is handled in one place. The tests of the page's script fail on CI, rather than being skipped, if `node` is missing.
