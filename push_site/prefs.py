@@ -5,27 +5,34 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 MONITOR_TOPIC = "Monitor"  # the site's own notifications about the monitor (see watch.py)
-# Topics that are always there; instruments add their own names.
-BASE_TOPICS = ("TS1", "TS2", "Muons", "MCR", "Summary", MONITOR_TOPIC)
+# The topics that are always there, in the page's order: each one's label and kind.
+# Any other topic is an instrument's.
+_TOPICS = {
+    "TS1": ("TS1 beam", "beam"),
+    "TS2": ("TS2 beam", "beam"),
+    "Muons": ("Muon beam", "beam"),
+    "MCR": ("MCR news", "mcr"),
+    "Summary": ("Daily beam summary", "summary"),
+    MONITOR_TOPIC: ("Monitor problems", "monitor"),
+}
+BASE_TOPICS = tuple(_TOPICS)
+BEAM_TOPICS = tuple(topic for topic, (_, kind) in _TOPICS.items() if kind == "beam")
 DEFAULT_PREFS = {"topics": list(BASE_TOPICS), "quiet": None}
-# How the page names each topic.
-TOPIC_LABELS = {"TS1": "TS1 beam", "TS2": "TS2 beam", "Muons": "Muon beam", "MCR": "MCR news", "Summary": "Daily beam summary",
-                MONITOR_TOPIC: "Monitor problems"}
-
-
-def topic_info(topic: str) -> dict:
-    """A topic as /api/topics gives it to the page; any other is an instrument's."""
-    instrument = topic not in TOPIC_LABELS
-    return {"id": topic, "label": f"{topic} runs" if instrument else TOPIC_LABELS[topic], "instrument": instrument}
 # The feed keeps the newest notifications of each kind separately, so a burst
-# of beam cards can't push the rest out. Any other topic is an instrument's.
-FEED_KINDS = {"TS1": "beam", "TS2": "beam", "Muons": "beam", "MCR": "mcr", "Summary": "summary",
-              MONITOR_TOPIC: "monitor"}
+# of beam cards can't push the rest out.
+FEED_KINDS = {topic: kind for topic, (_, kind) in _TOPICS.items()}
 OTHER_KIND = "experiment"
 KIND_COUNT = len({*FEED_KINDS.values(), OTHER_KIND})
+MAX_TOPIC_LENGTH = 64  # characters
 MAX_TOPICS = 200
 URGENCIES = ("normal", "high")  # Web Push urgencies the monitor may ask for
 URGENT_SEVERITIES = ("warning", "attention")  # still sent in quiet hours set to warnings_only
+
+
+def topic_info(topic: str) -> dict:
+    """A topic as /api/topics gives it to the page."""
+    label, _ = _TOPICS.get(topic, (f"{topic} runs", OTHER_KIND))
+    return {"id": topic, "label": label, "instrument": topic not in _TOPICS}
 
 
 def _hhmm(value: object) -> dtime:
@@ -37,7 +44,7 @@ def _hhmm(value: object) -> dtime:
 
 def parse_topics(value: object, what: str = "topics") -> list:
     if not (isinstance(value, list) and len(value) <= MAX_TOPICS
-            and all(isinstance(t, str) and 0 < len(t) <= 64 for t in value)):
+            and all(isinstance(t, str) and 0 < len(t) <= MAX_TOPIC_LENGTH for t in value)):
         raise ValueError(f"bad {what}")
     return sorted(set(value))
 

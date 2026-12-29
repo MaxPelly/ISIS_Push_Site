@@ -24,6 +24,7 @@ from push_site.config import Config
 from push_site.prefs import (
     BASE_TOPICS,
     KIND_COUNT,
+    MAX_TOPIC_LENGTH,
     MONITOR_TOPIC,
     URGENCIES,
     parse_prefs,
@@ -43,7 +44,6 @@ MAX_CLOCK_SKEW = 60  # seconds an ingest request's X-Timestamp may be off by
 SEVERITIES = ("info", "good", "warning", "attention")
 _ID_RE = re.compile(r"[0-9a-f-]{1,64}")  # the monitor sends uuid4s; ids also end up in URLs
 _VERSION_RE = re.compile(r"[0-9A-Za-z.+-]{0,32}")  # the monitor's version
-MAX_TOPIC_LENGTH = 64
 _TEXT_FIELDS = ("title", "text", "emoji", "url_label", "topic")
 
 STATIC = Path(__file__).parent / "static"

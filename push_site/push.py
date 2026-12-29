@@ -16,7 +16,7 @@ from pywebpush import WebPushException, webpush_async
 
 from push_site.config import ConfigError
 from push_site.prefs import (
-    BASE_TOPICS,
+    BEAM_TOPICS,
     MONITOR_TOPIC,
     URGENCIES,
     URGENT_SEVERITIES,
@@ -86,7 +86,6 @@ def push_payload(notification: dict) -> str:
     }, ensure_ascii=False)  # escaped, each emoji would take 12 bytes of the 4 KB
 
 
-BEAM_TOPICS = BASE_TOPICS[:3]  # TS1, TS2, Muons
 # Each of these notifications gives its topic's state, so only the newest matters.
 STATE_TOPICS = (*BEAM_TOPICS, MONITOR_TOPIC)
 
