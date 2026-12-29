@@ -38,8 +38,11 @@ NOTIFICATIONS = {
     "collection stalled": messages.collection_stalled("PEARL", beam_target="TS1", stalled_for=HOUR, time_now=NOW),
     "collection resumed": messages.collection_resumed("PEARL", stalled_for=HOUR, time_now=NOW),
     "MCR news": messages.mcr_news("TS1 beam restored.", time_now=NOW, url="https://example.org/mcr"),
-    "daily summary": messages.daily_summary("TS1", uptime_pct=95, trips=2, longest_on_streak=9 * HOUR, sparkline="▁▇█",
-                                            instrument_runs={"PEARL": (3, 300.0)}, time_now=NOW),
+    "daily summary": messages.combined_daily_summary({
+        "TS1": dict(uptime_pct=95, trips=2, longest_on_streak=9 * HOUR, sparkline="▁▇█",
+                    instrument_runs={"PEARL": (3, 300.0)}, coverage_pct=100),
+        "TS2": dict(uptime_pct=0, trips=0, longest_on_streak=0 * HOUR, sparkline="", instrument_runs={}, coverage_pct=0),
+    }, time_now=NOW),
     "experiment finished": messages.experiment_finished("PEARL", rb_number="2610403", runs=4, uah=400.0,
                                                         duration=40 * HOUR, partial=True, time_now=NOW),
 }
