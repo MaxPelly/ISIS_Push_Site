@@ -8,7 +8,7 @@ its notes are copied from the matching section below.
 
 Nothing changes in how the site behaves.
 
-- The monitor's status may have up to 4 beams, rather than 3, and give each one's `unit`, "µA" or "mA" (µA if left out), which the Status section shows. Today's monitor sends neither.
+- The monitor's status may have up to 4 beams, rather than 3, and give each one's `unit`, "µA" or "mA" (µA if left out), which the Status section shows. TS1, TS2 and Muons are shown as before.
 - The README gives the upgrade steps as commands to paste, under "Upgrading" rather than in "Releases".
 - For development: the fixed topics, with their labels and kinds, are one table in `prefs.py`, and a failed push is handled in one place. The tests of the page's script fail on CI, rather than being skipped, if `node` is missing.
 
