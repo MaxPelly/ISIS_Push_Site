@@ -1,4 +1,4 @@
-"""deploy/isis, with stubs for ssh and the server's isis-push."""
+"""deploy/isis, with stubs for ssh and the server's isis-push and isis-monitor."""
 import os
 import shutil
 import subprocess
@@ -22,12 +22,14 @@ LABELS = [
 @pytest.fixture(params=SHELLS, ids=" to ".join)
 def isis(request, tmp_path):
     """Runs the script. Its result has the host and arguments that arrived, or
-    None for each if it never connected."""
+    None for each if it never connected, and the command that got them."""
     phone, server = request.param
+    server_command = 'printf %s "${0##*/}" > "$OUT/command"\nprintf "%s\\0" "$@" > "$OUT/args"\nexit "${STATUS:-0}"'
     stubs = {
         # As ssh and sshd do: join the arguments and give them to the user's shell.
         "ssh": f'[ "$1" = -t ] || exit 99\nprintf %s "$2" > "$OUT/host"\nshift 2\nexec {server} -c "$*"',
-        "isis-push": 'printf "%s\\0" "$@" > "$OUT/args"\nexit "${STATUS:-0}"',
+        "isis-push": server_command,
+        "isis-monitor": server_command,
     }
     (tmp_path / "bin").mkdir()
     for name, script in stubs.items():
@@ -39,8 +41,9 @@ def isis(request, tmp_path):
     def run(*args, typed="", **extra):
         result = subprocess.run([*phone.split(), str(SCRIPT), *args], input=typed.encode(), env=env | extra,
                                 cwd=tmp_path, capture_output=True, timeout=10)
-        host, sent = tmp_path / "host", tmp_path / "args"
+        host, command, sent = tmp_path / "host", tmp_path / "command", tmp_path / "args"
         result.host = host.read_text() if host.exists() else None
+        result.command = command.read_text() if command.exists() else None
         result.args = sent.read_bytes().decode().split("\0")[:-1] if sent.exists() else None
         return result
     return run
@@ -84,6 +87,7 @@ def test_an_empty_label_is_refused_before_connecting(isis, args, typed):
 def test_usage_is_shown_without_connecting(isis, args):
     run = isis(*args)
     assert run.returncode == 0 and run.stdout.startswith(b"usage: isis ")
+    assert b"isis status [--json]\n" in run.stdout and b"isis reconnect\n" in run.stdout
     assert run.host is None
 
 
@@ -91,3 +95,21 @@ def test_the_host_and_exit_status(isis):
     run = isis("devices", STATUS="3")
     assert (run.host, run.args, run.returncode) == ("isis", ["devices"], 3)
     assert isis("devices", ISIS_HOST="me@other").host == "me@other"
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--json"], ["status", "--help"], ["reconnect"], ["status", *LABELS]])
+def test_the_monitors_commands_go_to_isis_monitor(isis, args):
+    run = isis(*args, STATUS="3")
+    assert (run.command, run.args, run.returncode) == ("isis-monitor", args, 3)
+
+
+@pytest.mark.parametrize("command", ["invites", "cancel", "devices", "revoke", "test", "vapid", "config", "stop",
+                                     "status ", "Status", "xstatus", "reconnects", "--version"])
+def test_every_other_command_goes_to_isis_push(isis, command):
+    run = isis(command, "status", "reconnect")
+    assert (run.command, run.args) == ("isis-push", [command, "status", "reconnect"])
+
+
+def test_an_invite_goes_to_isis_push(isis):
+    run = isis("invite", "status")
+    assert (run.command, run.args) == ("isis-push", ["invite", "--label=status"])

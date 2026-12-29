@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs the site's admin commands from a phone: `isis devices` here is
-# `isis-push devices` on the server, over ssh. See "From a phone" in the README.
+# `isis-push devices` on the server, over ssh. `isis status` and `isis reconnect`
+# are the beam monitor's: `isis-monitor status` and `isis-monitor reconnect`.
+# See "From a phone" in the README.
 # The server is the host "isis" in ~/.ssh/config, or the one ISIS_HOST names.
 # If a phone can't run this file directly, having no /bin/sh, use `sh isis` (or
 # try Termux's termux-fix-shebang on it).
@@ -10,18 +12,25 @@ case "${1:-}" in
     ''|-h|--help)
         cat <<'USAGE'
 usage: isis invite [LABEL] [--uses N] [--days D] [--link-only]
+       isis status [--json]
+       isis reconnect
        isis COMMAND [ARGUMENT ...]
-Runs isis-push on the server. Without a label, invite asks for one, which
-then needs no quoting. `isis COMMAND --help` shows a command's options.
+Runs isis-push on the server, or isis-monitor for status and reconnect.
+Without a label, invite asks for one, which then needs no quoting.
+`isis COMMAND --help` shows a command's options.
 USAGE
         exit ;;
+esac
+
+case $1 in
+    status|reconnect) remote=isis-monitor ;;
+    *) remote=isis-push ;;
 esac
 
 # ssh sends one string, which the server's shell parses again, so each argument
 # goes in single quotes. A single quote can't be written inside them, and fish
 # treats a backslash there as special, so each of those goes in double quotes
 # instead: '"'"' and '"\\"'. bash, dash, zsh and fish all read that the same way.
-remote=isis-push
 add() {
     rest=$1
     quoted=
