@@ -105,13 +105,13 @@ The site runs as its own user, `isis-push`, so a compromise can't act as the mon
 
 ### Upgrading
 
-Read the notes of each release since yours in `CHANGELOG.md` first, as some have extra steps. Run `sudo -v` on its own, so that a password prompt doesn't take the rest of what you paste (sudo(8)):
+First read the notes of each [release](https://github.com/MaxPelly/ISIS_Push_Site/releases) since yours, as some have extra steps (the server's own `CHANGELOG.md` is still the old one). Run `sudo -v` on its own, so that a password prompt doesn't take the rest of what you paste (sudo(8)):
 
 ```bash
 sudo -v
 ```
 
-Then check out the new tag, and repeat [Setup](#setup)'s two `pip install` steps (pip's pages are linked there), its `chmod` and the wrapper's install (git-checkout(1), chmod(1), install(1)):
+Then check out the new release, with its tag in place of `vX.Y.Z`, and repeat [Setup](#setup)'s two `pip install` steps (pip's pages are linked there), its `chmod` and the wrapper's install (git-fetch(1), git-checkout(1), chmod(1), install(1)):
 
 ```bash
 sudo git -C /opt/isis-push-site fetch --tags
@@ -123,7 +123,7 @@ sudo install -m 755 /opt/isis-push-site/deploy/isis-push /usr/local/bin/isis-pus
 /opt/isis-push-site/.venv/bin/pip check
 ```
 
-Always run both `pip install` steps: the second alone succeeds even if the dependencies are out of date, which `pip check` reports. If you edited the wrapper's paths, edit them again. If all of that worked, restart the site (systemctl(1)):
+Always run both `pip install` steps: the second alone succeeds even if the dependencies are out of date, which `pip check` reports. If you edited the wrapper's paths, edit them again. If all of that worked, restart the site (systemctl(1)). The page footer then shows the new version:
 
 ```bash
 sudo systemctl restart isis-push-site
@@ -176,7 +176,7 @@ isis-push revoke 3               # sign device 3 out
 - `test` ignores the device's topics and quiet hours. It reports whether the push service took the notification, which isn't proof that the device showed it. If the push service says the device's subscription has gone, `test` drops it, and notifications have to be turned on again in the app.
 - `journalctl -u isis-push-site` shows each device that joins, and at most once a minute (and when the site stops) how many invites were refused.
 
-To let an account without full `sudo` run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`. They refuse to run as root, since the site couldn't write the files they created.
+To let an account without full `sudo` run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`. Run like that they refuse to work as root, since the site couldn't write the files they created; the wrapper switches to `isis-push` first, so it works as root.
 
 Send the link it prints. The person receiving it then does one of the following:
 

@@ -154,6 +154,15 @@ async def test_site_wide_refusals_arent_held_against_devices(store, vapid, caplo
     assert len([r for r in caplog.records if r.levelname == "ERROR"]) == site_fault
 
 
+async def test_a_refusal_is_logged_once(store, vapid, caplog):
+    add_device(store, "https://fcm.googleapis.com/secret-endpoint")
+    refused = WebPushException("secret-endpoint", response=MagicMock(status=500))
+    with patch.object(push, "webpush_async", new=AsyncMock(side_effect=refused)):
+        await Pusher(store, vapid, SUBJECT).fan_out(MagicMock(), notification())
+    (record,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "HTTP 500" in record.message and "secret" not in caplog.text
+
+
 async def test_a_site_fault_isnt_held_against_a_lone_subscriber(store, vapid):
     """Once every device is refused alike, a push to just one device refused the
     same way isn't counted either, until a push succeeds again."""
