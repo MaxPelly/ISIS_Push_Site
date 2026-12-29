@@ -6,11 +6,27 @@ import pytest
 from push_site import app as site_app
 from push_site.status import MAX_INSTRUMENTS, NEWS, TITLE, parse_status
 from push_site.storage import Store
-from tests.helpers import api, signed, signed_in, status
+from tests.helpers import api, make_config, signed, signed_in, status
+
+BEAM = status()["beams"][0]
 
 
 def test_a_full_status_parses_to_the_same():
     assert parse_status(json.loads(json.dumps(status()))) == {**status(), "interval_s": 60.0}
+
+
+@pytest.mark.parametrize("beams", [
+    [BEAM] * 3,  # stays without a unit: the page has the default
+    [{**BEAM, "unit": unit} for unit in ("µA", "µA", "µA", "mA")],
+])
+def test_beams_are_kept_as_sent_with_or_without_a_unit(beams):
+    assert parse_status(status(beams=beams))["beams"] == beams
+
+
+@pytest.mark.parametrize("unit", ["uA", "\u03bcA", "", None, 5, []])  # \u03bc is the Greek mu, not the micro sign
+def test_any_other_unit_is_refused(unit):
+    with pytest.raises(ValueError, match="beams: unit: expected µA or mA"):
+        parse_status(status(beams=[{**BEAM, "unit": unit}]))
 
 
 @pytest.mark.parametrize("change, match", [
@@ -20,9 +36,9 @@ def test_a_full_status_parses_to_the_same():
     ({"generated_at": "2026-10-13T10:31:30"}, "with a zone"),
     ({"interval_s": 0}, "interval_s"),
     ({"health": {"x" * 17: "connected"}}, "health"),
-    ({"beams": [{}] * 4}, "at most 3"),
-    ({"beams": [{**status()["beams"][0], "current": float("nan")}]}, "beams: current"),
-    ({"beams": [{**status()["beams"][0], "history": {"interval_s": 600, "values": [[1.0]]}}]}, "current, power"),
+    ({"beams": [BEAM] * 5}, "at most 4"),
+    ({"beams": [{**BEAM, "current": float("nan")}]}, "beams: current"),
+    ({"beams": [{**BEAM, "history": {"interval_s": 600, "values": [[1.0]]}}]}, "current, power"),
     ({"instruments": [{**status()["instruments"][0], "title": "x" * (TITLE + 1)}]}, "title"),
     ({"instruments": [{**status()["instruments"][0], "auto": "no"}]}, "auto"),
     ({"instruments": [{**status()["instruments"][0], "counts": True}]}, "counts"),
@@ -47,7 +63,7 @@ def test_a_long_status_fits_the_request_limit():
     long = status(
         instruments=[{**status()["instruments"][0], "name": "N" * 32, "title": "é" * TITLE}] * 20,
         mcr={"news": "😀" * NEWS, "seen_at": None},
-        beams=[{**status()["beams"][0], "history": {"interval_s": 600, "values": [[150.0, "high"]] * 200}}] * 3,
+        beams=[{**BEAM, "unit": "µA", "history": {"interval_s": 600, "values": [[150.0, "high"]] * 200}}] * 4,
     )
     assert len(json.dumps(parse_status(long), ensure_ascii=False).encode()) < site_app.MAX_BODY
 
@@ -68,11 +84,15 @@ async def test_the_newest_status_is_kept_and_served(site):
         newer["generated_at"]
 
 
-async def test_a_status_survives_a_restart(site, tmp_path):
+async def test_a_status_survives_a_restart(site, tmp_path, aiohttp_client):
+    """Served as it was stored: without a unit, if it came without."""
+    token = await signed_in(site)
     await site.post("/ingest/status", **signed(status()))
     site.store.close()
     reopened = Store(tmp_path / "push.db")
-    assert reopened.status()[0] == parse_status(status())
+    client = await aiohttp_client(site_app.create_app(make_config(tmp_path), reopened, print, "BPublicKey"))
+    served = (await (await api(client, "GET", "/api/status", token=token)).json())["status"]
+    assert served == parse_status(status()) and "unit" not in served["beams"][0]
     reopened.close()
 
 

@@ -104,6 +104,15 @@ def test_what_the_page_says_of_health_and_versions():
     assert shown["hidden"] is True  # once the site can't be reached
 
 
+def test_a_beams_current_is_shown_in_its_unit():
+    shown = run_js(["beamRow", "powerClass"], """
+      const el = (tag, props, ...children) => children.join(""), sparkline = () => "";
+      const beam = { name: "TS1", current: 152.34, power: "high", since: null };
+      console.log(JSON.stringify([beam, { ...beam, unit: "mA" }].map(beamRow)));
+    """)
+    assert [row.split()[-2:] for row in shown] == [["152.3", "µA"], ["152.3", "mA"]]
+
+
 def test_the_page_loads_and_saves_the_quiet_hours_switches():
     saved = run_js(["loadPrefs", "savePrefs"], """
       const TIMEZONE = "Europe/London", topics = [], nodes = {}, document = { querySelectorAll: () => [] };

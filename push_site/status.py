@@ -6,8 +6,9 @@ latest and serves it to signed-in devices. Version 1:
 
     {"v": 1, "kind": "status", "generated_at": ISO time, "interval_s": the most seconds between sends,
      "monitor_version": str, "health": {component: status},
-     "beams": [{"name", "current": µA or null, "power", "since": ISO time or null,
-                "history": {"interval_s", "values": [[µA or null, power], ...]}}],
+     "beams": [{"name", "unit": "µA" or "mA" (µA if left out), "current": in unit or null, "power",
+                "since": ISO time or null,
+                "history": {"interval_s", "values": [[in unit or null, power], ...]}}],
      "instruments": [{"name", "beam", "run_number", "run_state", "title",
                       "started_at": ISO time or null, "counts": µA·h or null,
                       "target": µA·h or null, "auto": bool, "rb"}],
@@ -23,7 +24,7 @@ import math
 from datetime import datetime
 from typing import Any, Callable
 
-MAX_BEAMS, MAX_HISTORY, MAX_INSTRUMENTS, MAX_HEALTH = 3, 200, 64, 8
+MAX_BEAMS, MAX_HISTORY, MAX_INSTRUMENTS, MAX_HEALTH = 4, 200, 64, 8
 SHORT, LABEL, TITLE, NEWS = 16, 32, 200, 1000  # string lengths
 
 
@@ -56,6 +57,12 @@ def _bool(value: Any) -> bool:
     return value
 
 
+def _unit(value: Any) -> str:
+    if value not in ("µA", "mA"):
+        raise ValueError("expected µA or mA")
+    return value
+
+
 def _fail(message: str):
     raise ValueError(message)
 
@@ -72,13 +79,16 @@ def _list(check: Callable, limit: int) -> Callable[[Any], list]:
     return checked
 
 
-def _object(**fields: Callable) -> Callable[[Any], dict]:
+def _object(optional: tuple = (), /, **fields: Callable) -> Callable[[Any], dict]:
+    """Checks each field; one named in `optional` may be left out, and stays out."""
     def checked(value: Any) -> dict:
         if not isinstance(value, dict):
             raise ValueError("expected an object")
         result = {}
         for key, check in fields.items():
             if key not in value:
+                if key in optional:
+                    continue
                 raise ValueError(f"{key} is missing")
             try:
                 result[key] = check(value[key])
@@ -114,7 +124,8 @@ _STATUS = _object(
     monitor_version=_str(LABEL),
     health=_health,
     beams=_list(_object(
-        name=_str(SHORT), current=_optional(_number), power=_str(SHORT), since=_optional(_time),
+        ("unit",),
+        name=_str(SHORT), current=_optional(_number), power=_str(SHORT), since=_optional(_time), unit=_unit,
         history=_object(interval_s=_interval, values=_list(_sample, MAX_HISTORY)),
     ), MAX_BEAMS),
     instruments=_list(_object(
