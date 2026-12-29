@@ -436,11 +436,11 @@ async def get_status(request: web.Request, device_id: int) -> web.Response:
     return web.json_response({"status": status, "received_at": received_at, "age": age, "stale": stale})
 
 
-def _file(name: str, content_type: str, cache: str = "no-cache"):
+def _file(name: str, content_type: str):
     """A handler serving one static file. no-cache still allows ETag revalidation,
     so a new version is picked up straight away."""
     async def handler(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(STATIC / name, headers={"Content-Type": content_type, "Cache-Control": cache})
+        return web.FileResponse(STATIC / name, headers={"Content-Type": content_type, "Cache-Control": "no-cache"})
     return handler
 
 
