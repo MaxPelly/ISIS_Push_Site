@@ -6,6 +6,8 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
+- `isis status [--json]` and `isis reconnect` (`deploy/isis`, from a phone) run the beam monitor's `isis-monitor status` and `isis-monitor reconnect` on the server. They need monitor 2.2.0 or later, with its `isis-monitor` command installed. To get them, copy the script to the phone again: see step 2 of "From a phone" in the README.
+
 ## [2.2.0] - 2026-12-28
 
 For monitor 2.1.0 and later. No config change: upgrade with the steps in the README's "Releases" section, all of them (check out the tag, both `pip install` steps, the `chmod`, `deploy/isis-push`, then restart the site). Then close and reopen the app on each device to see the new settings.

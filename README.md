@@ -166,6 +166,8 @@ Send the link it prints. The person receiving it then does one of the following:
 
 `deploy/isis` runs these from a phone that can already `ssh` to the server with a key, such as Android with Termux or iOS with iSH. `isis devices` on the phone is `isis-push devices` on the server, where `sudo` asks for your password as usual. `isis invite` asks for the label, so an apostrophe in it needs no quoting; `isis invite Test phone --uses 2` works too.
 
+Two commands go to the beam monitor instead: `isis status` (or `isis status --json`) prints its status, and `isis reconnect` makes it reconnect to its data feed and read the MCR news again. They are `isis-monitor status` and `isis-monitor reconnect` on the server, so they need monitor 2.2.0 or later, with its `isis-monitor` command installed as its README says. If your phone's copy of the script is older than these commands, copy it again with step 2's lines.
+
 1. **Name the server** in the phone's `~/.ssh/config` (ssh_config(5)). Use its IP address: Cloudflare's proxy doesn't carry SSH, so a proxied name won't reach it. If your usual `ssh` command has `-p` or `-i`, add a `Port` or `IdentityFile` line.
    ```
    Host isis
