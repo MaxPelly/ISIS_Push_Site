@@ -6,13 +6,17 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
-No config change. The database gains a table, and every device the "Monitor problems" topic, the first time this version opens it. 2.1.0 still works on it, but a device that joins under 2.1.0 after a rollback has to switch the topic on itself once upgraded again.
+## [2.2.0] - 2026-12-28
 
-- The site sends a notification when the monitor has gone quiet for 5 minutes, or has had no beam data for 5 minutes (a connection that keeps dropping counts), and one when it has been working again for a minute. Every device gets them, in quiet hours too: each can switch off the topic, "Monitor problems", or only "Monitor alerts during quiet hours". See "When the monitor goes quiet" in the README. The whole server going down still goes unreported.
+For monitor 2.1.0 and later. No config change: upgrade with the steps in the README's "Releases" section, all of them (check out the tag, both `pip install` steps, the `chmod`, `deploy/isis-push`, then restart the site). Then close and reopen the app on each device to see the new settings.
+
+The first time this version opens the database, it adds a table and switches the new "Monitor problems" topic on for every device. 2.1.0 still works on that database, but a device that joins or saves its settings under 2.1.0 after a rollback should check both of the new settings below once you've upgraded again.
+
+- The site sends a notification when the monitor has gone quiet for 5 minutes, or has had no beam data for 5 minutes (a connection that keeps dropping counts), and one when it has been working again for a minute. Every device gets them, in quiet hours too: each can switch off the topic, "Monitor problems", or only "Monitor alerts during quiet hours". The feed keeps them under a "Monitor" tab. See "When the monitor goes quiet" in the README. The whole server going down still goes unreported.
 - A phone that was offline gets only the latest notification for each beam, and for the monitor, rather than each one it missed (a Web Push `Topic` header).
+- `deploy/isis` runs the admin commands from a phone over SSH (e.g. Termux or iSH), and `isis invite` asks for the label, so an apostrophe needs no quoting. It's optional and changes nothing on the server: see "From a phone" in the README, which also covers a lost phone.
 - `/ingest` refuses the topic `Monitor`, which is now the site's own.
 - A push to an endpoint whose host name can't be encoded is logged as a failure in one line, without the endpoint, and an endpoint with an empty port is refused.
-- `deploy/isis` runs the admin commands from a phone over SSH (e.g. Termux or iSH), and `isis invite` asks for the label, so an apostrophe needs no quoting. It's optional and changes nothing on the server: see "From a phone" in the README, which also covers a lost phone.
 
 ## [2.1.0] - 2026-12-28
 
