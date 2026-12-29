@@ -356,6 +356,7 @@ function healthText(health) {
   const down = (component) => ["disconnected", "reconnecting", "error"].includes(health[component]);
   return [
     down("beam") && "The monitor has lost its beam and instrument data, so it can't send beam or run notifications until that's back.",
+    down("diamond") && "The monitor has lost its Diamond beam data, so it can't send Diamond notifications until that's back.",
     down("mcr") && "The monitor can't read the MCR news.",
   ].filter(Boolean).join(" ");
 }

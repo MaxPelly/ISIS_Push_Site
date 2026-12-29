@@ -22,7 +22,7 @@ button.link { background: none; color: #1f6feb; padding: 0; text-decoration: und
 .power-low { --power: #d4730b; }
 .power-off { --power: #d1242f; }
 .power-unknown { --power: #8c959f; }
-.beam { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; gap: 0 0.6rem; margin-bottom: 0.5rem; }
+.beam { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; gap: 0 0.6rem; margin-bottom: 0.5rem; }
 .beam .name, .instrument .name { font-weight: 600; border-left: 4px solid var(--power); padding-left: 0.4rem; }
 .beam .now { font-size: 0.9rem; }
 .beam .now b { color: var(--power); }

@@ -4,7 +4,7 @@
 
 Mobile push notifications for the ISIS Beam Monitor, as a small installable web app (PWA).
 
-The monitor daemon POSTs each notification to this site as HMAC-signed JSON. The site keeps a short feed of them and sends Web Push messages to each device that wants that notification's topic. People join with an invite link, choose topics (TS1, TS2, Muons, MCR news, the daily summary, monitor problems, individual instruments) and optional quiet hours, and can read recent notifications in the app. The feed keeps the newest 75 of each kind (beam, MCR news, daily summary, monitor and experiment notifications) for up to 30 days, set by `[STORAGE] feed_items_per_kind` and `feed_max_days`. The monitor also posts its status within a few seconds of any change, which the app's Status section shows (see [The Status section](#the-status-section)). If that stops, or says the monitor has lost its beam data, the site itself sends a notification (see [When the monitor goes quiet](#when-the-monitor-goes-quiet)).
+The monitor daemon POSTs each notification to this site as HMAC-signed JSON. The site keeps a short feed of them and sends Web Push messages to each device that wants that notification's topic. People join with an invite link, choose topics (TS1, TS2, Muons, Diamond, MCR news, the daily summary, monitor problems, individual instruments) and optional quiet hours, and can read recent notifications in the app. The feed keeps the newest 75 of each kind (beam, MCR news, daily summary, monitor and experiment notifications) for up to 30 days, set by `[STORAGE] feed_items_per_kind` and `feed_max_days`. The monitor also posts its status within a few seconds of any change, which the app's Status section shows (see [The Status section](#the-status-section)). If that stops, or says the monitor has lost its beam data, the site itself sends a notification (see [When the monitor goes quiet](#when-the-monitor-goes-quiet)).
 
 It's a separate project, the monitor's optional companion, installed on its own. It never imports the monitor's code, and the signed JSON payloads (described below) are the only contract between them.
 
@@ -229,6 +229,12 @@ To use another host, set `ISIS_HOST`, e.g. `ISIS_HOST=other isis devices`.
 
 Give each device its own SSH key, so that removing one doesn't lock out the others, with a comment that names it: `ssh-keygen -t ed25519 -C "my phone"`. Give the key a passphrase when it asks (`ssh-keygen -p` adds one to an existing key; ssh-keygen(1)), and the phone a screen lock: they are what protect the server if the phone is lost.
 
+## Diamond's beam
+
+The monitor can also watch Diamond Light Source's stored beam (its README has the setting). Upgrade this site before turning that on, as 2.3.0 and older refuse a status with a fourth beam, and turn it off before rolling the site back to one of those. Diamond then has its own place in the Status section, in mA, and a line in the daily summary.
+
+Its notifications are opt-in: no device gets them until "Diamond beam" is ticked in its topics. The topic appears there once the monitor has sent its first Diamond notification, which it does as soon as it has a reading (reopen the app to see it).
+
 ## The Status section
 
 The top of the app shows the monitor's latest status, from `/ingest/status` (below), to signed-in devices only. It's read every 5 seconds while the page is visible, and the monitor sends it within 5 seconds of a change, so it's at most about 10 seconds behind.
@@ -236,7 +242,7 @@ The top of the app shows the monitor's latest status, from `/ingest/status` (bel
 - **Beams:** each one's power, current and since when, with its last 24h as a line coloured by power.
 - **Instruments:** each one's run number and state, title, and counts against its target as a progress bar (`≈` marks a target the monitor estimated).
 - **MCR news.**
-- **What the monitor can't read**, if it has lost the beam and instrument data or the MCR news. Its status still arrives then, so nothing else would show why there are no notifications.
+- **What the monitor can't read**, if it has lost the beam and instrument data, Diamond's beam data or the MCR news. Its status still arrives then, so nothing else would show why there are no notifications.
 - **When it was updated**, in the device's time.
 
 Values the monitor couldn't read, e.g. while a PV or an instrument's IOC is down, show as `—`, a gap in the line, an indeterminate progress bar or the run state "unknown". If no status has come for 3 of the monitor's update intervals, the section is greyed out and says "Monitor offline since" the last one's arrival. If the site can't be reached, it's greyed out and says when it was last updated. Until the monitor sends its first status, it says "Nothing from the monitor yet."
@@ -248,6 +254,8 @@ The site sends its own notifications, under the topic "Monitor problems", when t
 - **Monitor offline:** no status has come for 5 minutes, or for 3 of the monitor's update intervals if that's longer. (The Status section says so sooner, after the 3 intervals.)
 - **Monitor has no beam data:** its status still comes, but its beam and instrument data has been down for 5 minutes (or the time above, if that's longer). A connection that keeps dropping counts as down until it has held for a minute, and is announced when it's next down.
 - **Monitor working again:** one all-clear, once the monitor has been back with its beam data for a minute, its statuses coming without a gap of 3 of its update intervals. If it comes back without, it stays "offline" until the data is back, or until that has been missing for 5 minutes, which is then announced instead. A monitor with no beam data source set, once announced as offline, gets its all-clear after 5 minutes of such statuses.
+
+These are about the ISIS data only. If the monitor loses just Diamond's, the Status section says so, but no notification is sent.
 
 Each is sent once, within about 30 seconds of being due. The site keeps the last one it announced in its database, so restarting it doesn't repeat an alert or lose the all-clear, and it counts the 5 minutes from its own start at the earliest. It says nothing until the monitor has sent its first status.
 
@@ -273,7 +281,7 @@ The body is UTF-8 JSON, at most 64 KB:
   "emoji": "...", "facts": [["key", "value"]],
   "url": "https://... or null", "url_label": "Open",
   "timestamp": "<ISO 8601> or null",
-  "topic": "TS1 | TS2 | Muons | MCR | Summary | <instrument name>",
+  "topic": "TS1 | TS2 | Muons | Diamond | MCR | Summary | <instrument name>",
   "monitor_version": "1.0.0",
   "urgency": "high | normal"
 }
@@ -287,7 +295,7 @@ Only `v`, `id` and `severity` are required; missing text fields are empty and `f
 - 413: a body over 64 KB
 - 503: the database was busy (e.g. with an admin command); retry
 
-A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. It's sent with the `urgency` given, or without one as high urgency for warnings, attention, MCR news and a beam coming back on, and normal for the rest. A push service keeps trying an offline device for an hour. A push for TS1, TS2, Muons or Monitor also has a `Topic` header ([RFC 8030, section 5.4](https://www.rfc-editor.org/rfc/rfc8030#section-5.4)) naming it, so that a newer one replaces one still waiting and the device gets only the latest of each. So the monitor may use the beams' topics only for messages that give the beam's state. Tapping a push opens the app at that notification's feed entry.
+A push carries only the id, the severity, the title (the emoji and title, cut to 120 characters) and the text (cut to 300 characters, ending in "…" when cut), which keeps it well under Web Push's 4 KB. The feed shows the whole notification. It's sent with the `urgency` given, or without one as high urgency for warnings, attention, MCR news and a beam coming back on, and normal for the rest. A push service keeps trying an offline device for an hour. A push for TS1, TS2, Muons, Diamond or Monitor also has a `Topic` header ([RFC 8030, section 5.4](https://www.rfc-editor.org/rfc/rfc8030#section-5.4)) naming it, so that a newer one replaces one still waiting and the device gets only the latest of each. So the monitor may use the beams' topics only for messages that give the beam's state. Tapping a push opens the app at that notification's feed entry.
 
 ## The status payload (version 1)
 
