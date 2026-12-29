@@ -287,7 +287,7 @@ function sparkline(history) {
 }
 
 function beamRow(beam) {
-  const current = beam.current === null ? "—" : `${beam.current.toFixed(1)} µA`;
+  const current = beam.current === null ? "—" : `${beam.current.toFixed(1)} ${beam.unit || "µA"}`;
   const since = beam.since ? ` since ${time(beam.since)}` : "";
   return el("div", { className: `beam ${powerClass(beam.power)}` },
     el("span", { className: "name", textContent: beam.name }),
