@@ -8,6 +8,7 @@ import pytest
 
 from push_site import storage
 from push_site.storage import DEVICE_IDLE_LIMIT, MIGRATIONS, SCHEMA, Store
+from tests.helpers import status
 
 
 def test_db_file_is_owner_only(tmp_path, store):
@@ -154,7 +155,6 @@ def test_delete_device(store):
 
 
 def test_the_status_is_saved_at_most_once_a_minute_and_on_close(tmp_path, store):
-    from tests.helpers import status
 
     def saved():
         row = store.db.execute("SELECT payload FROM status").fetchone()
@@ -168,14 +168,12 @@ def test_the_status_is_saved_at_most_once_a_minute_and_on_close(tmp_path, store)
     assert store.set_status(status(generated_at=times[2]), now=160) and saved() == times[2]  # a minute on
     store.set_status(status(generated_at="2026-10-13T10:32:00+00:00"), now=170)
     store.close()
-    from push_site.storage import Store
     reopened = Store(tmp_path / "push.db")  # the last was saved on close
     assert reopened.status()[0]["generated_at"] == "2026-10-13T10:32:00+00:00"
     reopened.close()
 
 
 def test_a_status_that_cant_be_saved_is_still_taken_and_tried_again_a_minute_on(tmp_path, store, caplog):
-    from tests.helpers import status
     store.db.close()
     store.db = sqlite3.connect(f"file:{tmp_path / 'push.db'}?mode=ro", uri=True)  # e.g. a full or read-only disk
     for now in (100, 105, 160):
@@ -189,8 +187,6 @@ def test_a_status_that_cant_be_saved_is_still_taken_and_tried_again_a_minute_on(
 
 
 def test_saving_the_status_again_once_the_database_is_writable(tmp_path, store, caplog):
-    from push_site.storage import Store
-    from tests.helpers import status
     caplog.set_level("INFO")
     writable, store.db = store.db, sqlite3.connect(f"file:{tmp_path / 'push.db'}?mode=ro", uri=True)
     store.set_status(status(generated_at="2026-10-13T10:01:40+00:00"), now=100)

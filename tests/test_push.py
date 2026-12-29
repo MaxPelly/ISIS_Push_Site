@@ -14,11 +14,12 @@ from py_vapid import Vapid02
 from pywebpush import WebPushException
 
 from push_site import push
+from push_site.__main__ import build_app
 from push_site.app import parse_notification
 from push_site.config import ConfigError
 from push_site.push import Pusher, push_payload
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
-from tests.helpers import b64, payload
+from tests.helpers import add_device, b64, make_config, payload, signed
 
 SUBJECT = "mailto:admin@example.org"
 
@@ -28,14 +29,6 @@ def vapid():
     key = Vapid02()
     key.generate_keys()
     return key
-
-
-def add_device(store, endpoint, topics=("TS1",), quiet=None):
-    token = store.redeem_invite(store.create_invite("x", uses=1, ttl=60))
-    device_id = store.device_for_token(token)
-    store.set_prefs(device_id, {"topics": list(topics), "quiet": quiet})
-    store.set_subscription(device_id, endpoint, "B" + "x" * 86, "a" * 22)
-    return device_id
 
 
 def notification(**overrides):
@@ -253,11 +246,7 @@ async def test_real_push_is_encrypted_for_the_browser(store, vapid, aiohttp_serv
     assert json.loads(plain)["title"] == "🔴 TS1 ⬇️ high → off"
 
 
-async def test_ingested_notifications_are_pushed(tmp_path, aiohttp_client, vapid, monkeypatch):
-    from push_site import app as app_module
-    from push_site.__main__ import build_app
-    monkeypatch.setattr(app_module, "over_ingest_socket", lambda request: True)  # the test client talks TCP
-    from tests.helpers import make_config, signed
+async def test_ingested_notifications_are_pushed(tmp_path, aiohttp_client, vapid, tcp_ingest):
     (tmp_path / "vapid.pem").write_bytes(vapid.private_pem())
     config = make_config(tmp_path)
     store = Store(tmp_path / "push.db")

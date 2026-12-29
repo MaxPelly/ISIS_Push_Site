@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -9,6 +10,17 @@ import pytest
 from push_site import __version__
 from push_site.app import STATIC
 from tests.helpers import payload, signed
+
+
+def run_js(functions, script):
+    """What `script` prints, as JSON, after these functions of app.js."""
+    if not shutil.which("node") and "CI" not in os.environ:  # on CI its tests fail, so none is silently left out
+        pytest.skip("needs node")
+    js = (STATIC / "app.js").read_text()
+    source = [re.search(rf"^(async )?function {name}\(.*?^}}", js, re.M | re.S)[0] for name in functions]
+    result = subprocess.run(["node", "--input-type=module", "-e", "\n".join([*source, script])],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
 
 
 async def test_manifest_and_icons(site):
@@ -58,12 +70,8 @@ async def test_page_shows_the_monitors_health(site):
     assert 'id="status-health"' in html
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_what_the_page_says_of_health_and_versions():
-    js = (STATIC / "app.js").read_text()
-    functions = [re.search(rf"^(async )?function {name}\(.*?^}}", js, re.M | re.S)[0]
-                 for name in ("healthText", "showVersion", "loadStatus", "statusFailed", "showApp")]
-    script = "\n".join(functions) + """
+    shown = run_js(["healthText", "showVersion", "loadStatus", "statusFailed", "showApp"], """
       let siteVersion = "", statusReceived = null, signedIn, reply, beamRow, instrumentRow;
       const nodes = {}, document = { activeElement: { dataset: {} } };
       const $ = (id) => nodes[id] ??= { classList: { add() {}, toggle() {} } };
@@ -87,8 +95,7 @@ def test_what_the_page_says_of_health_and_versions():
           .map(([beam, mcr]) => healthText({ beam, mcr })).concat(healthText({})),
         versions, loaded, hidden: $("status-health").hidden,
       }));
-    """
-    shown = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    """)
     beam = "The monitor has lost its beam and instrument data, so it can't send beam or run notifications until that's back."
     mcr = "The monitor can't read the MCR news."
     assert shown["health"] == ["", beam, beam, mcr, f"{beam} {mcr}", "", ""]
@@ -97,11 +104,8 @@ def test_what_the_page_says_of_health_and_versions():
     assert shown["hidden"] is True  # once the site can't be reached
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_page_loads_and_saves_the_quiet_hours_switches():
-    js = (STATIC / "app.js").read_text()
-    functions = [re.search(rf"^async function {name}\(.*?^}}", js, re.M | re.S)[0] for name in ("loadPrefs", "savePrefs")]
-    script = "\n".join(functions) + """
+    saved = run_js(["loadPrefs", "savePrefs"], """
       const TIMEZONE = "Europe/London", topics = [], nodes = {}, document = { querySelectorAll: () => [] };
       const $ = (id) => nodes[id] ??= { replaceChildren() {} }, el = () => {};
       let stored;
@@ -114,22 +118,18 @@ def test_the_page_loads_and_saves_the_quiet_hours_switches():
         saved.push(stored.quiet);
       }
       console.log(JSON.stringify(saved));
-    """
-    saved = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    """)
     quiet = {"start": "22:00", "end": "07:00", "timezone": "Europe/London", "warnings_only": True}
     assert saved == [{**quiet, "monitor": on} for on in (True, True, False)]  # on if it was never chosen
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_page_saves_which_topics_it_showed():
-    js = (STATIC / "app.js").read_text()
-    script = re.search(r"^async function savePrefs\(.*?^}", js, re.M | re.S)[0] + """
+    saved = run_js(["savePrefs"], """
       const boxes = [{ value: "TS1", checked: true }, { value: "Monitor", checked: false }], TIMEZONE = "UTC";
       const document = { querySelectorAll: (which) => which === "input[name=topic]" ? boxes : null };
       const $ = () => ({}), api = async (method, path, body) => console.log(JSON.stringify(body));
       await savePrefs({ preventDefault() {} });
-    """
-    saved = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    """)
     assert saved == {"topics": ["TS1"], "offered": ["TS1", "Monitor"], "quiet": None}
 
 

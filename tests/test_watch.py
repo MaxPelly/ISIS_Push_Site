@@ -13,8 +13,7 @@ from push_site.push import generate_vapid_key, push_urgency
 from push_site.status import parse_status
 from push_site.storage import Store
 from push_site.watch import FEED_DOWN, OFFLINE, OK, Watch
-from tests.helpers import make_config, payload, signed, status
-from tests.test_push import add_device
+from tests.helpers import add_device, make_config, payload, signed, status
 
 TITLES = {OFFLINE: "Monitor offline", FEED_DOWN: "Monitor has no beam data", OK: "Monitor working again"}
 START = 1e6
@@ -352,8 +351,7 @@ def test_a_notification_that_cant_be_stored_is_tried_again(site):
     assert site.sent == [] and site.wait(1) == [OFFLINE]
 
 
-async def test_a_status_is_accepted_though_its_alert_cant_be_stored_yet(site, aiohttp_client, caplog, monkeypatch):
-    monkeypatch.setattr("push_site.app.over_ingest_socket", lambda request: True)  # the test client talks TCP
+async def test_a_status_is_accepted_though_its_alert_cant_be_stored_yet(site, aiohttp_client, caplog, tcp_ingest):
     app = create_app(site.config, site.store, site.announce, "BPublicKey")
     app[WATCH] = site.watch
     client = await aiohttp_client(app)
@@ -410,9 +408,8 @@ def test_a_clock_change_doesnt_count_as_time(site):
     assert app[WATCH]._clock is time.monotonic
 
 
-async def test_the_site_watches_the_monitor_and_pushes(tmp_path, aiohttp_client, monkeypatch):
+async def test_the_site_watches_the_monitor_and_pushes(tmp_path, aiohttp_client, monkeypatch, tcp_ingest):
     """The whole site: a status over /ingest/status, silence, a push, and a clean stop."""
-    monkeypatch.setattr("push_site.app.over_ingest_socket", lambda request: True)  # the test client talks TCP
     monkeypatch.setattr(watch, "OFFLINE_AFTER", 0)
     monkeypatch.setattr(watch, "STALE_INTERVALS", 0.05)
     monkeypatch.setattr(watch, "FEED_UP_AFTER", 0)

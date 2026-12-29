@@ -5,6 +5,7 @@ import pytest
 
 from push_site import app as site_app
 from push_site.status import MAX_INSTRUMENTS, NEWS, TITLE, parse_status
+from push_site.storage import Store
 from tests.helpers import api, signed, signed_in, status
 
 
@@ -70,7 +71,6 @@ async def test_the_newest_status_is_kept_and_served(site):
 async def test_a_status_survives_a_restart(site, tmp_path):
     await site.post("/ingest/status", **signed(status()))
     site.store.close()
-    from push_site.storage import Store
     reopened = Store(tmp_path / "push.db")
     assert reopened.status()[0] == parse_status(status())
     reopened.close()

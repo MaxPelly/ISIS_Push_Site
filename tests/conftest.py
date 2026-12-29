@@ -2,7 +2,6 @@ import shutil
 
 import pytest
 
-from push_site import app as app_module
 from push_site.app import create_app
 from push_site.storage import Store
 from tests.helpers import make_config
@@ -29,10 +28,14 @@ def store(tmp_path, empty_db):
 
 
 @pytest.fixture
-async def site(tmp_path, empty_db, aiohttp_client, monkeypatch):
-    """A test client for the app; `received` collects what's passed on for fan-out.
-    It talks TCP, so its requests count as coming over the ingest socket."""
-    monkeypatch.setattr(app_module, "over_ingest_socket", lambda request: True)
+def tcp_ingest(monkeypatch):
+    """Requests count as coming over the ingest socket, as the test client talks TCP."""
+    monkeypatch.setattr("push_site.app.over_ingest_socket", lambda request: True)
+
+
+@pytest.fixture
+async def site(tmp_path, empty_db, aiohttp_client, tcp_ingest):
+    """A test client for the app; `received` collects what's passed on for fan-out."""
     store = new_store(tmp_path, empty_db)
     received = []
 

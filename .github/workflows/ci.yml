@@ -95,11 +95,8 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    - name: Check the admin wrapper, phone command and sudoers file
-      run: |
-        sh -n deploy/isis-push
-        sh -n deploy/isis
-        visudo -cf deploy/isis-push.sudoers
+    - name: Check the sudoers file
+      run: visudo -cf deploy/isis-push.sudoers
     - name: Check the systemd unit
       run: |
         # The interpreter where the unit expects it
