@@ -87,6 +87,7 @@ def test_an_empty_label_is_refused_before_connecting(isis, args, typed):
 def test_usage_is_shown_without_connecting(isis, args):
     run = isis(*args)
     assert run.returncode == 0 and run.stdout.startswith(b"usage: isis ")
+    assert b"isis status [--json]\n" in run.stdout and b"isis reconnect\n" in run.stdout
     assert run.host is None
 
 
@@ -102,7 +103,8 @@ def test_the_monitors_commands_go_to_isis_monitor(isis, args):
     assert (run.command, run.args, run.returncode) == ("isis-monitor", args, 3)
 
 
-@pytest.mark.parametrize("command", ["invites", "cancel", "devices", "revoke", "test", "vapid", "config", "stop", "status "])
+@pytest.mark.parametrize("command", ["invites", "cancel", "devices", "revoke", "test", "vapid", "config", "stop",
+                                     "status ", "Status", "xstatus", "reconnects", "--version"])
 def test_every_other_command_goes_to_isis_push(isis, command):
     run = isis(command, "status", "reconnect")
     assert (run.command, run.args) == ("isis-push", [command, "status", "reconnect"])

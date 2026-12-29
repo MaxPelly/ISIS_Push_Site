@@ -6,7 +6,7 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
-- `isis status [--json]` and `isis reconnect` (`deploy/isis`, from a phone) run the beam monitor's `isis-monitor status` and `isis-monitor reconnect` on the server. They need monitor 2.2.0 or later, with its `isis-monitor` command installed. To get them, copy the script to the phone again: see step 2 of "From a phone" in the README.
+- `isis status [--json]` and `isis reconnect` (`deploy/isis`, from a phone) run the beam monitor's `isis-monitor status` and `isis-monitor reconnect` on the server. They need monitor 2.2.0 or later, with its `isis-monitor` command installed. To get them, once the server's checkout has this release, copy the script to the phone again: see step 2 of "From a phone" in the README.
 
 ## [2.2.0] - 2026-12-28
 
