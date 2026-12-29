@@ -16,8 +16,8 @@ class ConfigError(Exception):
     """Raised when the configuration is missing or invalid."""
 
 
-def _ini(section: str, default, key: str = ""):
-    return field(default=default, metadata={"section": section, "key": key})
+def _ini(section: str, default):
+    return field(default=default, metadata={"section": section})
 
 
 @dataclass
@@ -77,14 +77,14 @@ def load_config(path: Path) -> Config:
     for f in fields(Config):
         if "section" not in f.metadata:
             continue
-        section, key = f.metadata["section"], f.metadata["key"] or f.name
-        raw = parser.get(section, key, fallback="").strip()
+        section = f.metadata["section"]
+        raw = parser.get(section, f.name, fallback="").strip()
         if not raw:
             continue
         try:
             values[f.name] = f.type(raw)
         except ValueError as exc:
-            raise ConfigError(f"[{section}] {key}: {exc}") from exc
+            raise ConfigError(f"[{section}] {f.name}: {exc}") from exc
     config = Config(**values)
 
     for name, (low, high) in _BOUNDS.items():

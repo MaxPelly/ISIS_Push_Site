@@ -24,6 +24,7 @@ from push_site.config import Config
 from push_site.prefs import (
     BASE_TOPICS,
     KIND_COUNT,
+    MAX_TOPIC_LENGTH,
     MONITOR_TOPIC,
     URGENCIES,
     parse_prefs,
@@ -43,7 +44,6 @@ MAX_CLOCK_SKEW = 60  # seconds an ingest request's X-Timestamp may be off by
 SEVERITIES = ("info", "good", "warning", "attention")
 _ID_RE = re.compile(r"[0-9a-f-]{1,64}")  # the monitor sends uuid4s; ids also end up in URLs
 _VERSION_RE = re.compile(r"[0-9A-Za-z.+-]{0,32}")  # the monitor's version
-MAX_TOPIC_LENGTH = 64
 _TEXT_FIELDS = ("title", "text", "emoji", "url_label", "topic")
 
 STATIC = Path(__file__).parent / "static"
@@ -436,11 +436,11 @@ async def get_status(request: web.Request, device_id: int) -> web.Response:
     return web.json_response({"status": status, "received_at": received_at, "age": age, "stale": stale})
 
 
-def _file(name: str, content_type: str, cache: str = "no-cache"):
+def _file(name: str, content_type: str):
     """A handler serving one static file. no-cache still allows ETag revalidation,
     so a new version is picked up straight away."""
     async def handler(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(STATIC / name, headers={"Content-Type": content_type, "Cache-Control": cache})
+        return web.FileResponse(STATIC / name, headers={"Content-Type": content_type, "Cache-Control": "no-cache"})
     return handler
 
 

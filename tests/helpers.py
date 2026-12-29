@@ -57,6 +57,15 @@ def signed(data, secret: bytes = SECRET, timestamp=None) -> dict:
     return {"data": body, "headers": {"Content-Type": "application/json", "X-Timestamp": ts, "X-Signature": sig}}
 
 
+def add_device(store, endpoint, topics=("TS1",), quiet=None) -> int:
+    """A signed-in device with a push subscription; returns its id."""
+    token = store.redeem_invite(store.create_invite("x", uses=1, ttl=60))
+    device_id = store.device_for_token(token)
+    store.set_prefs(device_id, {"topics": list(topics), "quiet": quiet})
+    store.set_subscription(device_id, endpoint, "B" + "x" * 86, "a" * 22)
+    return device_id
+
+
 ORIGIN = "https://push.example.org"
 
 

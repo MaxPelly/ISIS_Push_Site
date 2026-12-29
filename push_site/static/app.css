@@ -23,7 +23,7 @@ button.link { background: none; color: #1f6feb; padding: 0; text-decoration: und
 .power-off { --power: #d1242f; }
 .power-unknown { --power: #8c959f; }
 .beam { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; gap: 0 0.6rem; margin-bottom: 0.5rem; }
-.beam .name { font-weight: 600; border-left: 4px solid var(--power); padding-left: 0.4rem; }
+.beam .name, .instrument .name { font-weight: 600; border-left: 4px solid var(--power); padding-left: 0.4rem; }
 .beam .now { font-size: 0.9rem; }
 .beam .now b { color: var(--power); }
 .spark { grid-column: 2; width: 100%; height: 1.6rem; }
@@ -31,7 +31,6 @@ button.link { background: none; color: #1f6feb; padding: 0; text-decoration: und
 .instruments { margin: 0.6rem 0; }
 .instrument { display: grid; grid-template-columns: 4.5rem 5.5rem 1fr 8rem; gap: 0 0.6rem; align-items: center;
   padding: 0.3rem 0; border-top: 1px solid #e7ebf0; font-size: 0.9rem; }
-.instrument .name { font-weight: 600; border-left: 4px solid var(--power); padding-left: 0.4rem; }
 .instrument .title { min-width: 0; font: inherit; text-align: left; padding: 0; background: none; color: inherit; }
 .instrument .title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .instrument .title.open span { white-space: normal; overflow-wrap: anywhere; }

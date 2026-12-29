@@ -24,7 +24,7 @@ OFFLINE_AFTER = 300  # seconds without a status before that's announced (or STAL
 FEED_DOWN_AFTER = 300  # seconds the monitor's beam data has to be down for (or the offline limit, if longer)
 FEED_UP_AFTER = 60  # seconds it has to be connected without a break to be back: a connection may drop at once
 CHECK_INTERVAL = 30  # seconds
-FEED_DOWN_HEALTH = ("disconnected", "error", "reconnecting")  # health.beam without beam data
+FEED_DOWN_HEALTH = ("disconnected", "error", "reconnecting")  # health.beam without beam data; as in app.js's healthText()
 
 OK, FEED_DOWN, OFFLINE = "ok", "feed down", "offline"
 # What each state's notification says: emoji, title, text, severity.
@@ -41,7 +41,7 @@ class Watch:
     def __init__(self, config: Config, store: Store, on_notification: Callable[[dict], None],
                  clock: Callable[[], float] = time.monotonic):
         self._config, self._store, self._on_notification, self._clock = config, store, on_notification, clock
-        self._announced = store.monitor_state()
+        self._announced = store.monitor_state() or OK
         kept = store.status()
         # Seconds without a status that leave a gap in them (_limit() for offline); none do before the first ever.
         self._stale = STALE_INTERVALS * kept[0]["interval_s"] if kept else math.inf

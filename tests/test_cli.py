@@ -251,7 +251,7 @@ def test_bad_vapid_key_is_a_config_error(tmp_path):
 
 
 def test_vapid_doesnt_open_the_database(ini, tmp_path, monkeypatch):
-    """It's run by the directory's owner, who can't enter the site user's data/."""
+    """It's run before the site first starts, and needs only the config."""
     monkeypatch.setattr("push_site.__main__.Store", lambda path: pytest.fail("opened the database"))
     main(["vapid", str(ini)])
     assert (tmp_path / "vapid.pem").exists()

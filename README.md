@@ -41,7 +41,7 @@ phones ──HTTPS──► Caddy (TLS) ──► 127.0.0.1:8765 ─────
 
 The site runs as its own user, `isis-push`, so a compromise can't act as the monitor's user. Its code is a root-owned checkout in `/opt/isis-push-site`, its config and the shared secret are in `/etc/isis-push-site`, and its database and VAPID key are in `/var/lib/isis-push-site`, which systemd creates. The monitor reaches it through `/run/isis-push-site/ingest.sock`, as a member of the `isis-ingest` group. The site needs Python 3.12+ with SQLite 3.35+, and a public HTTPS name, e.g. `push.example.org`, pointing at the server. Run these as an account that can use `sudo`.
 
-1. **Install the code** (a release tag, as root, so the site can't change it):
+1. **Install the code** as root, so the site can't change it. `vX.Y.Z` is the newest [release](https://github.com/MaxPelly/ISIS_Push_Site/releases). To try the install without `sudo` first, see the end of this step.
    ```bash
    sudo apt install python3-venv   # on Debian/Ubuntu, if venv isn't available yet
    sudo git clone --branch vX.Y.Z https://github.com/MaxPelly/ISIS_Push_Site /opt/isis-push-site
@@ -56,7 +56,7 @@ The site runs as its own user, `isis-push`, so a compromise can't act as the mon
    - The first installs the exact versions in `requirements.txt`. pip refuses any download whose hash isn't listed there, and any source package, whose build would run its code as root. See pip's [Secure installs](https://pip.pypa.io/en/stable/topics/secure-installs/) page, which also covers `--no-deps`.
    - The second adds the site itself and downloads nothing. `--no-build-isolation` makes it build with the setuptools the first step installed, rather than fetching one that isn't checked (in the trial below, run it without that option and with `-v` to see the download). That option is described on the [pip install](https://pip.pypa.io/en/stable/cli/pip_install/) page, not on Secure installs.
 
-   Try both in a throwaway virtual environment first, without `sudo`:
+   To try both in a throwaway virtual environment, without `sudo`:
    ```bash
    cd "$(mktemp -d)"
    git clone --branch vX.Y.Z https://github.com/MaxPelly/ISIS_Push_Site .
@@ -103,6 +103,34 @@ The site runs as its own user, `isis-push`, so a compromise can't act as the mon
 
 5. **Point the monitor at it** (monitor 2.1.0 or later): in its config, set `[PUSH] url = unix:/run/isis-push-site/ingest.sock`, give its unit `LoadCredential=push-secret:/etc/isis-push-site/ingest.secret` and `SupplementaryGroups=isis-ingest` (the monitor's `deploy/isis-beam-monitor.service` has both), then restart it.
 
+### Upgrading
+
+First read the notes of each [release](https://github.com/MaxPelly/ISIS_Push_Site/releases) since yours, as some have extra steps (the server's own `CHANGELOG.md` is still the old one). Run `sudo -v` on its own, so that a password prompt doesn't take the rest of what you paste (sudo(8)):
+
+```bash
+sudo -v
+```
+
+Then check out the new release, with its tag in place of `vX.Y.Z`, and repeat [Setup](#setup)'s two `pip install` steps (pip's pages are linked there), its `chmod` and the wrapper's install (git-fetch(1), git-checkout(1), chmod(1), install(1)):
+
+```bash
+sudo git -C /opt/isis-push-site fetch --tags
+sudo git -C /opt/isis-push-site checkout vX.Y.Z
+sudo /opt/isis-push-site/.venv/bin/pip install --require-hashes --only-binary :all: -r /opt/isis-push-site/requirements.txt
+sudo /opt/isis-push-site/.venv/bin/pip install --no-deps --no-build-isolation -e /opt/isis-push-site
+sudo chmod -R o+rX /opt/isis-push-site
+sudo install -m 755 /opt/isis-push-site/deploy/isis-push /usr/local/bin/isis-push
+/opt/isis-push-site/.venv/bin/pip check
+```
+
+Always run both `pip install` steps: the second alone succeeds even if the dependencies are out of date, which `pip check` reports. If you edited the wrapper's paths, edit them again. If all of that worked, restart the site (systemctl(1)). The page footer then shows the new version:
+
+```bash
+sudo systemctl restart isis-push-site
+```
+
+To roll back, do the same with the previous release's tag, which still works on the newer database. The newer release's notes say if anything needs checking once you upgrade again.
+
 ### Behind Cloudflare's proxy
 
 With a proxied (orange-cloud) DNS record in front of Caddy, set `public_origin` to the Cloudflare hostname as usual. Then, in Cloudflare:
@@ -148,9 +176,7 @@ isis-push revoke 3               # sign device 3 out
 - `test` ignores the device's topics and quiet hours. It reports whether the push service took the notification, which isn't proof that the device showed it. If the push service says the device's subscription has gone, `test` drops it, and notifications have to be turned on again in the app.
 - `journalctl -u isis-push-site` shows each device that joins, and at most once a minute (and when the site stops) how many invites were refused.
 
-To let accounts without full `sudo` (such as the monitor's user) run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`.
-
-The admin commands refuse to run as root, since files they created would then be unwritable by the site. The wrapper switches to `isis-push` first, so running it as root works.
+To let an account without full `sudo` run these, install `deploy/isis-push.sudoers`. Its comments give the steps. It lets them mint, list and cancel invite links, list, test and revoke devices, and create a VAPID key if there's none, nothing more. Without the wrapper, the same commands are `sudo -u isis-push /opt/isis-push-site/.venv/bin/python -m push_site invite /etc/isis-push-site/push_site.ini ...`, run from `/opt/isis-push-site`. Run like that they refuse to work as root, since the site couldn't write the files they created; the wrapper switches to `isis-push` first, so it works as root.
 
 Send the link it prints. The person receiving it then does one of the following:
 
@@ -166,7 +192,7 @@ Send the link it prints. The person receiving it then does one of the following:
 
 `deploy/isis` runs these from a phone that can already `ssh` to the server with a key, such as Android with Termux or iOS with iSH. `isis devices` on the phone is `isis-push devices` on the server, where `sudo` asks for your password as usual. `isis invite` asks for the label, so an apostrophe in it needs no quoting; `isis invite Test phone --uses 2` works too.
 
-Two commands go to the beam monitor instead: `isis status` (or `isis status --json`) prints its status, and `isis reconnect` makes it reconnect to its data feed and read the MCR news again. They are `isis-monitor status` and `isis-monitor reconnect` on the server, so they need monitor 2.2.0 or later, with its `isis-monitor` command installed as its README says. If `isis --help` on your phone doesn't list them, its copy is older: update the server's checkout to site release 2.3.0 or later, then copy the script again with step 2's lines.
+Two commands go to the beam monitor instead: `isis status` (or `isis status --json`) prints its status, and `isis reconnect` makes it reconnect to its data feed and read the MCR news again. They are `isis-monitor status` and `isis-monitor reconnect` on the server, so they need monitor 2.2.0 or later, with its `isis-monitor` command installed as its README says. If `isis --help` on your phone doesn't list them, its copy is older: [upgrade](#upgrading) the site to 2.3.0 or later, then copy the script again with step 2's lines.
 
 1. **Name the server** in the phone's `~/.ssh/config` (ssh_config(5)). Use its IP address: Cloudflare's proxy doesn't carry SSH, so a proxied name won't reach it. If your usual `ssh` command has `-p` or `-i`, add a `Port` or `IdentityFile` line.
    ```
@@ -177,7 +203,7 @@ Two commands go to the beam monitor instead: `isis status` (or `isis status --js
    Only you may be able to write to that file (`chmod 600 ~/.ssh/config`), or `ssh` refuses it. Test it with `ssh isis true && echo OK`, which should print `OK` without asking for a password. If it asks whether to trust the server's key, compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` (ssh-keygen(1)), run on the server from a device that already trusts it.
 
    Your login shell on the server can be `bash`, `dash`, `zsh` or `fish`, but not `csh`.
-2. **Copy the script** from the server's checkout (ssh(1)), once that has a release that includes it. In Termux, whose own directory is `$PREFIX`:
+2. **Copy the script** from the server's checkout (ssh(1)). In Termux, whose own directory is `$PREFIX`:
    ```bash
    ssh isis cat /opt/isis-push-site/deploy/isis > "$PREFIX/bin/isis.new" && chmod 755 "$PREFIX/bin/isis.new" && mv "$PREFIX/bin/isis.new" "$PREFIX/bin/isis"
    ```
@@ -265,7 +291,7 @@ A push carries only the id, the severity, the title (the emoji and title, cut to
 
 ## The status payload (version 1)
 
-`POST /ingest/status`, signed in the same way as `/ingest`, carries the monitor's latest view: beam currents and their last 24h, each instrument's run, the MCR news and the monitor's health. Its layout is documented in `push_site/status.py`, which checks every field and bounds every list and string. The site keeps only the newest one (by `generated_at`; an older or repeated one gets 409, and one more than 60 seconds in the future 400), in memory and in its database (saved at most once a minute, and on shutdown), so a restart can serve it straight away. Signed-in devices read it from `GET /api/status` as `{"status": ..., "received_at", "age", "stale"}`, or `{"status": null}` before the first. `age` is seconds since it arrived, by the site's clock, and `stale` means it's older than 3 of its `interval_s` (90 seconds with the monitor's 30): the monitor is offline. Your reverse proxy must refuse `/ingest/*` as well as `/ingest` (the example Caddyfile does).
+`POST /ingest/status`, signed in the same way as `/ingest`, carries the monitor's latest view: beam currents and their last 24h, each instrument's run, the MCR news and the monitor's health. Its layout is documented in `push_site/status.py`, which checks every field and bounds every list and string. The site keeps only the newest one (by `generated_at`; an older or repeated one gets 409, and one more than 60 seconds in the future 400), in memory and in its database (saved at most once a minute, and on shutdown), so a restart can serve it straight away. Signed-in devices read it from `GET /api/status` as `{"status": ..., "received_at", "age", "stale"}`, or `{"status": null}` before the first. `age` is seconds since it arrived, by the site's clock, and `stale` means it's older than 3 of its `interval_s` (90 seconds with the monitor's 30): the monitor is offline.
 
 ## Development
 
@@ -276,6 +302,8 @@ python3 -m venv .venv
 .venv/bin/ruff check .
 .venv/bin/python -m pytest
 ```
+
+Tests that need `node`, `fish`, `busybox` or `dash` are skipped where it's missing, but fail on CI.
 
 The dependencies' version ranges are in `pyproject.toml`. `requirements.txt` (what the server installs) and `requirements-dev.txt` (the same, plus the development tools) lock exact versions and hashes, including setuptools, whose range is in `requirements-build.in`: keep that the same as `pyproject.toml`'s `[build-system]`. After changing a range, regenerate both with [uv](https://docs.astral.sh/uv/), in this order:
 
@@ -302,7 +330,7 @@ The code is in `push_site/`:
 
 `tests/monitor_payloads.json` holds what the monitor really sent when the file was last generated, and the tests check the site accepts it. They can't see later changes to the monitor, so when its messages or status change, regenerate it with `tests/make_monitor_payloads.py`.
 
-A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database. After a rollback to 2.1.0 and an upgrade again, devices that joined in between don't have "Monitor problems" on, nor do any that saved their settings in between from a page left open since before the first upgrade. Any that saved with quiet hours on in between have "Monitor alerts during quiet hours" on again. An alert announced before the rollback may be followed by a late all-clear after the upgrade.
+A change to the database's tables goes at the end of `MIGRATIONS` in `storage.py`, and must leave the previous release working on the new database.
 
 ### Trying it in a browser
 
@@ -315,4 +343,4 @@ Versions follow [Semantic Versioning](https://semver.org/) and are set in `push_
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and set `__version__` to `X.Y.Z`.
 2. Commit, then tag and push: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
 
-The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag as in [Setup](#setup) (`sudo git -C /opt/isis-push-site fetch --tags && sudo git -C /opt/isis-push-site checkout vX.Y.Z`, always run both of Setup's `pip install` steps again, `sudo chmod -R o+rX /opt/isis-push-site` as in Setup, `sudo install -m 755 /opt/isis-push-site/deploy/isis-push /usr/local/bin/isis-push` as in its step 4 (if you edited the wrapper's paths, edit them again), and restart the site). The second `pip install` alone succeeds even if the dependencies are out of date; `/opt/isis-push-site/.venv/bin/pip check` reports any that are.
+The release workflow checks the tag matches `__version__`, runs the linter and the tests, and publishes a GitHub release with that section's notes (a pre-release for tags ending in `aN`, `bN` or `rcN`). Then install the tag on the server: see [Upgrading](#upgrading).

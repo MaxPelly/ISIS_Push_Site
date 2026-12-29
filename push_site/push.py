@@ -7,7 +7,7 @@ import os
 import uuid
 from collections import Counter
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 import aiohttp
 from cryptography.hazmat.primitives import serialization
@@ -16,7 +16,7 @@ from pywebpush import WebPushException, webpush_async
 
 from push_site.config import ConfigError
 from push_site.prefs import (
-    BASE_TOPICS,
+    BEAM_TOPICS,
     MONITOR_TOPIC,
     URGENCIES,
     URGENT_SEVERITIES,
@@ -86,7 +86,6 @@ def push_payload(notification: dict) -> str:
     }, ensure_ascii=False)  # escaped, each emoji would take 12 bytes of the 4 KB
 
 
-BEAM_TOPICS = BASE_TOPICS[:3]  # TS1, TS2, Muons
 # Each of these notifications gives its topic's state, so only the newest matters.
 STATE_TOPICS = (*BEAM_TOPICS, MONITOR_TOPIC)
 
@@ -181,17 +180,27 @@ class Pusher:
             logger.warning(f"Skipping device {target['device_id']}: unusable preferences ({exc!r})")
             return False
 
-    async def _post(self, session, target: dict, data: str, headers: dict) -> None:
-        await webpush_async(
-            {"endpoint": target["endpoint"], "keys": {"p256dh": target["p256dh"], "auth": target["auth"]}},
-            data,
-            vapid_private_key=self.vapid,
-            vapid_claims={"sub": self.subject},  # a fresh dict: webpush_async adds this endpoint's aud
-            ttl=TTL,
-            headers=dict(headers),  # each its own, as webpush_async may add to them
-            aiohttp_session=session,
-            timeout=SEND_TIMEOUT,
-        )
+    async def _post(self, session, target: dict, data: str, headers: dict) -> Union[int, str, None]:
+        """Push to one device: None if the push service took it, the HTTP status if
+        it refused, or else the error's type. Never its message, which may hold the
+        endpoint, a secret."""
+        try:
+            await webpush_async(
+                {"endpoint": target["endpoint"], "keys": {"p256dh": target["p256dh"], "auth": target["auth"]}},
+                data,
+                vapid_private_key=self.vapid,
+                vapid_claims={"sub": self.subject},  # a fresh dict: webpush_async adds this endpoint's aud
+                ttl=TTL,
+                headers=dict(headers),  # each its own, as webpush_async may add to them
+                aiohttp_session=session,
+                timeout=SEND_TIMEOUT,
+            )
+        except WebPushException as exc:
+            return type(exc).__name__ if exc.response is None else exc.response.status
+        # UnicodeError: a host that can't be IDNA-encoded.
+        except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:
+            return type(exc).__name__
+        return None
 
     async def send_test(self, target: dict) -> Optional[str]:
         """Push a test notification to one device, whatever its preferences:
@@ -199,36 +208,23 @@ class Pusher:
         # Its own id each time: a repeated one would replace the last notification, perhaps silently.
         data = push_payload({"id": str(uuid.uuid4()), "emoji": "🔔", "title": "Test notification",
                              "text": "Notifications work on this device.", "severity": "info"})
-        try:
-            async with aiohttp.ClientSession() as session:
-                await self._post(session, target, data, {"Urgency": "high"})
-        except WebPushException as exc:
-            if exc.response is None:
-                return type(exc).__name__
-            status = exc.response.status
-            if status not in (404, 410):
-                return f"HTTP {status}"
+        async with aiohttp.ClientSession() as session:
+            failure = await self._post(session, target, data, {"Urgency": "high"})
+        if failure in (404, 410):
             self.store.delete_endpoint(target["endpoint"], target["device_id"])
-            return f"HTTP {status}: it has unsubscribed, so open the app on it and turn notifications on again"
-        # UnicodeError: a host that can't be IDNA-encoded. No message: it may hold the endpoint, which is a secret.
-        except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:
-            return type(exc).__name__
-        return None
+            return f"HTTP {failure}: it has unsubscribed, so open the app on it and turn notifications on again"
+        return f"HTTP {failure}" if isinstance(failure, int) else failure
 
-    async def _send(self, session, semaphore, target: dict, data: str, headers: dict) -> Optional[int]:
-        """Push to one device: the HTTP status if the push service refused it."""
+    async def _send(self, session, semaphore, target: dict, data: str, headers: dict) -> Union[int, str, None]:
+        """_post() in its turn, noting a success and logging an error; a refusal is left to fan_out()."""
         async with semaphore:
-            try:
-                await self._post(session, target, data, headers)
-                self._refusals.pop(target["endpoint"], None)
-                self._site_fault = None
-            except WebPushException as exc:
-                if exc.response is not None:
-                    return exc.response.status
-                logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
-            except (aiohttp.ClientError, TimeoutError, UnicodeError) as exc:  # as in send_test
-                logger.warning(f"Push to device {target['device_id']} failed: {type(exc).__name__}")
-        return None
+            failure = await self._post(session, target, data, headers)
+        if failure is None:
+            self._refusals.pop(target["endpoint"], None)
+            self._site_fault = None
+        elif isinstance(failure, str):
+            logger.warning(f"Push to device {target['device_id']} failed: {failure}")
+        return failure
 
     def _refused(self, target: dict, status: int) -> None:
         endpoint = target["endpoint"]
