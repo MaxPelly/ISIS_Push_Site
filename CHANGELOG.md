@@ -6,6 +6,11 @@ its notes are copied from the matching section below.
 
 ## [Unreleased]
 
+Nothing changes in how the site behaves.
+
+- The README gives the upgrade steps as commands to paste, under "Upgrading" rather than in "Releases".
+- For development: the fixed topics, with their labels and kinds, are one table in `prefs.py`, and a failed push is handled in one place. The tests of the page's script fail on CI, rather than being skipped, if `node` is missing.
+
 ## [2.3.0] - 2026-12-29
 
 For monitor 2.1.0 and later; the new commands need monitor 2.2.0 or later. No config or database change from 2.2.0: upgrade with the steps in the README's "Releases" section, all of them. From an older version, read the notes of the releases in between first.

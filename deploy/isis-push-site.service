@@ -23,7 +23,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=isis-push
-# The ingest socket and its directory take this group; the monitor's user is in it.
+# The ingest socket and its directory take this group; the monitor's unit joins it (SupplementaryGroups=).
 Group=isis-ingest
 WorkingDirectory=/opt/isis-push-site
 ExecStart=/opt/isis-push-site/.venv/bin/python -m push_site serve /etc/isis-push-site/push_site.ini

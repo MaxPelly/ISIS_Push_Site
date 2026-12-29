@@ -8,7 +8,7 @@
 # port = 8765
 # The monitor's ingest socket: /ingest and /ingest/status are only answered here.
 # The site makes it read-writable by its group (in the README's setup, isis-ingest,
-# which the monitor's user is in).
+# which the monitor's unit joins).
 # ingest_socket = ingest.sock
 # The public HTTPS origin phones load the site from (required).
 public_origin = https://push.example.org

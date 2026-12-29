@@ -48,7 +48,7 @@ def build_app(config, store: Store) -> web.Application:
 
 def ingest_socket(path: Path) -> socket.socket:
     """The ingest socket, readable and writable by the site's group, which
-    the monitor's user belongs to; the systemd unit sets that group."""
+    the monitor's unit joins; the site's own unit sets that group."""
     try:
         mode = path.lstat().st_mode  # (a symlink isn't followed, nor replaced)
     except FileNotFoundError:
