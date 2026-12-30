@@ -26,6 +26,7 @@ from push_site.prefs import (
     KIND_COUNT,
     MAX_TOPIC_LENGTH,
     MONITOR_TOPIC,
+    OPT_IN_TOPICS,
     URGENCIES,
     parse_prefs,
     parse_topics,
@@ -395,22 +396,24 @@ async def put_prefs(request: web.Request, device_id: int) -> web.Response:
         prefs, offered = parse_prefs(data), parse_topics(data.get("offered", []), "offered topics")
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
-    if MONITOR_TOPIC not in offered:  # e.g. a page open since 2.1.0: the device didn't choose, so it's kept as it was
-        kept = {MONITOR_TOPIC}.intersection(store.prefs(device_id)["topics"])
-        prefs["topics"] = sorted({*prefs["topics"]} - {MONITOR_TOPIC} | kept)
+    # Those the page didn't show, e.g. as it was opened before they were offered: the device
+    # didn't choose, so each is kept as it was, on or off.
+    unseen = {MONITOR_TOPIC, *OPT_IN_TOPICS}.difference(offered)
+    kept = unseen.intersection(store.prefs(device_id)["topics"])
+    prefs["topics"] = sorted({*prefs["topics"]} - unseen | kept)
     store.set_prefs(device_id, prefs)
     return web.Response(status=204)
 
 
 @signed_in
 async def topics(request: web.Request, device_id: int) -> web.Response:
-    """The topics to offer, each with its label: the fixed ones, then
-    instruments seen recently, then any others this device chose, so saving
-    its preferences doesn't drop them."""
+    """The topics to offer, each with its label: the fixed ones (an opt-in
+    one only if it's among the rest), then instruments seen recently, then any
+    others this device chose, so saving its preferences doesn't drop them."""
     store = request.app[STORE]
-    offered = list(BASE_TOPICS) + [t for t in store.topics() if t not in BASE_TOPICS]
-    offered += [t for t in store.prefs(device_id)["topics"] if t not in offered]
-    return web.json_response([topic_info(t) for t in offered])
+    others = store.topics() + store.prefs(device_id)["topics"]
+    fixed = [t for t in BASE_TOPICS if t not in OPT_IN_TOPICS or t in others]
+    return web.json_response([topic_info(t) for t in dict.fromkeys(fixed + others)])
 
 
 @signed_in

@@ -5,19 +5,22 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 MONITOR_TOPIC = "Monitor"  # the site's own notifications about the monitor (see watch.py)
-# The topics that are always there, in the page's order: each one's label and kind.
+# The fixed topics, in the page's order: each one's label and kind.
 # Any other topic is an instrument's.
 _TOPICS = {
     "TS1": ("TS1 beam", "beam"),
     "TS2": ("TS2 beam", "beam"),
     "Muons": ("Muon beam", "beam"),
+    "Diamond": ("Diamond beam", "beam"),
     "MCR": ("MCR news", "mcr"),
     "Summary": ("Daily beam summary", "summary"),
     MONITOR_TOPIC: ("Monitor problems", "monitor"),
 }
 BASE_TOPICS = tuple(_TOPICS)
+# Off until a device chooses them, and only offered once the monitor has sent one
+OPT_IN_TOPICS = ("Diamond",)
 BEAM_TOPICS = tuple(topic for topic, (_, kind) in _TOPICS.items() if kind == "beam")
-DEFAULT_PREFS = {"topics": list(BASE_TOPICS), "quiet": None}
+DEFAULT_PREFS = {"topics": [t for t in BASE_TOPICS if t not in OPT_IN_TOPICS], "quiet": None}
 # The feed keeps the newest notifications of each kind separately, so a burst
 # of beam cards can't push the rest out.
 FEED_KINDS = {topic: kind for topic, (_, kind) in _TOPICS.items()}

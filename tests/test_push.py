@@ -17,6 +17,7 @@ from push_site import push
 from push_site.__main__ import build_app
 from push_site.app import parse_notification
 from push_site.config import ConfigError
+from push_site.prefs import DEFAULT_PREFS
 from push_site.push import Pusher, push_payload
 from push_site.storage import DEVICE_IDLE_LIMIT, Store
 from tests.helpers import add_device, b64, make_config, payload, signed
@@ -57,6 +58,15 @@ async def test_fan_out_sends_only_to_matching_devices(store, vapid):
     assert kwargs["headers"] == {"Urgency": "high", "Topic": "TS1"}  # attention
     assert kwargs["vapid_claims"] == {"sub": SUBJECT}
     assert kwargs["timeout"] == push.SEND_TIMEOUT and kwargs["ttl"] == push.TTL
+
+
+async def test_only_a_device_that_opted_in_is_pushed_diamonds(store, vapid):
+    for name, topics in (("new", DEFAULT_PREFS["topics"]), ("in", [*DEFAULT_PREFS["topics"], "Diamond"])):
+        add_device(store, f"https://fcm.googleapis.com/{name}", topics=topics)
+    pusher = Pusher(store, vapid, SUBJECT)
+    with patch.object(push, "webpush_async", new=AsyncMock()) as send:
+        await pusher.fan_out(MagicMock(), notification(topic="Diamond"))
+    assert [c.args[0]["endpoint"] for c in send.await_args_list] == ["https://fcm.googleapis.com/in"]
 
 
 async def test_each_push_gets_its_own_claims(store, vapid):
@@ -285,7 +295,7 @@ def test_push_urgency(overrides, urgency):
 
 
 @pytest.mark.parametrize("topic, header", [
-    ("TS1", "TS1"), ("TS2", "TS2"), ("Muons", "Muons"), ("Monitor", "Monitor"),
+    ("TS1", "TS1"), ("TS2", "TS2"), ("Muons", "Muons"), ("Diamond", "Diamond"), ("Monitor", "Monitor"),
     ("MCR", None), ("Summary", None), ("PEARL", None), ("", None),
 ])
 def test_only_a_state_has_a_topic_header(topic, header):

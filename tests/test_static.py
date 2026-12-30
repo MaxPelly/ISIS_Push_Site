@@ -93,12 +93,16 @@ def test_what_the_page_says_of_health_and_versions():
         health: [["connected", "connected"], ["disconnected", "connected"], ["reconnecting", "connected"],
                  ["connected", "error"], ["error", "error"], ["connected", "disabled"]]
           .map(([beam, mcr]) => healthText({ beam, mcr })).concat(healthText({})),
+        diamond: [["connected", "error"], ["disconnected", "connected"], ["error", "reconnecting"], ["connected", "unknown"]]
+          .map(([beam, diamond]) => healthText({ beam, diamond })),
         versions, loaded, hidden: $("status-health").hidden,
       }));
     """)
     beam = "The monitor has lost its beam and instrument data, so it can't send beam or run notifications until that's back."
     mcr = "The monitor can't read the MCR news."
     assert shown["health"] == ["", beam, beam, mcr, f"{beam} {mcr}", "", ""]
+    diamond = "The monitor has lost its Diamond beam data, so it can't send Diamond notifications until that's back."
+    assert shown["diamond"] == [diamond, beam, f"{beam} {diamond}", ""]
     assert shown["loaded"] == [[beam, False], ["", True], ["", True]]  # down, healthy and stale
     assert shown["versions"] == ["ISIS Push Site v2.1.0", "ISIS Push Site v2.1.0 · ISIS Beam Monitor v1.4.0"]
     assert shown["hidden"] is True  # once the site can't be reached

@@ -13,7 +13,7 @@ def at(hour, minute=0):  # a summer UTC time; London is UTC+1
     return datetime(2026, 7, 1, hour - 1, minute, tzinfo=timezone.utc)
 
 
-def test_defaults_to_the_fixed_topics_without_quiet_hours():
+def test_defaults_to_the_fixed_topics_but_diamond_without_quiet_hours():
     assert DEFAULT_PREFS == {"topics": ["TS1", "TS2", "Muons", "MCR", "Summary", "Monitor"], "quiet": None}
 
 
@@ -87,19 +87,21 @@ async def test_prefs_api(site):
     assert resp.status == 400 and await resp.text() == "bad topics"
 
 
-@pytest.mark.parametrize("before", [["TS1", "Monitor"], ["TS1"]])
-@pytest.mark.parametrize("chosen", [["TS2", "Monitor"], ["TS2"]])
-@pytest.mark.parametrize("offered, shown", [({}, False), ({"offered": ["TS1", "TS2"]}, False),
-                                            ({"offered": ["TS1", "Monitor"]}, True)])
-async def test_the_monitor_topic_is_kept_unless_the_page_showed_it(site, before, chosen, offered, shown):
-    """A page open since 2.1.0 has no checkbox for it, and sends no `offered`."""
+@pytest.mark.parametrize("topic", ["Monitor", "Diamond"])
+@pytest.mark.parametrize("had", [True, False])
+@pytest.mark.parametrize("ticked", [True, False])
+@pytest.mark.parametrize("offered, shown", [(None, False), (["TS1", "TS2"], False), (["TS1", "{topic}"], True)])
+async def test_a_newer_topic_is_kept_as_it_was_unless_the_page_showed_it(site, topic, had, ticked, offered, shown):
+    """A page opened before the topic was offered has no checkbox for it; one from 2.1.0 sends no `offered`."""
     token = await signed_in(site)
-    everything = {"offered": ["TS1", "TS2", "Monitor"]}
+    before, chosen = ["TS1"] + [topic] * had, ["TS2"] + [topic] * ticked
+    offered = {"offered": [t.format(topic=topic) for t in offered]} if offered else {}
+    everything = {"offered": ["TS1", "TS2", topic]}
     for body in ({"topics": before, "quiet": None, **everything}, {"topics": chosen, "quiet": None, **offered}):
         assert (await api(site, "PUT", "/api/prefs", body, token=token)).status == 204
     saved = (await (await api(site, "GET", "/api/prefs", token=token)).json())["topics"]
     assert "TS2" in saved and "TS1" not in saved
-    assert ("Monitor" in saved) is ("Monitor" in (chosen if shown else before))
+    assert (topic in saved) is (ticked if shown else had)
 
 
 @pytest.mark.parametrize("offered", [None, "Monitor", {"Monitor": 1}, [1], [["Monitor"]], [""], ["x" * 65], ["t"] * 201])
@@ -115,6 +117,22 @@ async def test_topics_offered_include_ones_this_device_chose_that_have_gone(site
     await api(site, "PUT", "/api/prefs", {"topics": ["TS1", "OLDINST"], "quiet": None}, token=token)
     topics = await (await api(site, "GET", "/api/topics", token=token)).json()
     assert topics[-1] == {"id": "OLDINST", "label": "OLDINST runs", "instrument": True}
+
+
+async def test_diamond_is_offered_once_received_or_chosen(site):
+    token, chose = await signed_in(site), await signed_in(site)
+    await api(site, "PUT", "/api/prefs", {"topics": ["Diamond", "OLDINST"], "offered": ["Diamond"], "quiet": None},
+              token=chose)
+
+    async def offered(token):
+        return await (await api(site, "GET", "/api/topics", token=token)).json()
+    fixed = ["MCR", "Summary", "Monitor"]
+    assert [t["id"] for t in await offered(token)] == ["TS1", "TS2", "Muons", *fixed]
+    assert [t["id"] for t in await offered(chose)] == ["TS1", "TS2", "Muons", "Diamond", *fixed, "OLDINST"]
+    assert (await site.post("/ingest", **signed(payload(topic="Diamond")))).status == 204
+    topics = await offered(token)
+    assert [t["id"] for t in topics] == ["TS1", "TS2", "Muons", "Diamond", *fixed]
+    assert topics[3] == {"id": "Diamond", "label": "Diamond beam", "instrument": False}
 
 
 async def test_topics_and_feed_api(site):

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from isis_monitor import messages
+from isis_monitor.config import DEFAULT_BEAMS, DIAMOND_BEAM
 from isis_monitor.daemon_state import DaemonState
 from isis_monitor.notifiers import WebhookNotifier
 from isis_monitor.status import build
@@ -42,17 +43,23 @@ NOTIFICATIONS = {
         "TS1": dict(uptime_pct=95, trips=2, longest_on_streak=9 * HOUR, sparkline="▁▇█",
                     instrument_runs={"PEARL": (3, 300.0)}, coverage_pct=100),
         "TS2": dict(uptime_pct=0, trips=0, longest_on_streak=0 * HOUR, sparkline="", instrument_runs={}, coverage_pct=0),
+        "Diamond": dict(uptime_pct=99, trips=1, longest_on_streak=20 * HOUR, sparkline="▇", instrument_runs={},
+                        coverage_pct=100),
     }, time_now=NOW),
     "experiment finished": messages.experiment_finished("PEARL", rb_number="2610403", runs=4, uah=400.0,
                                                         duration=40 * HOUR, partial=True, time_now=NOW),
+    "diamond off": messages.beam_change("Diamond", prev_state="high", new_state="off", beam_val=0.2, prev_val=300.1,
+                                        high_threshold=240.0, time_in_prev_state=2 * HOUR, time_now=NOW, unit="mA"),
 }
 
 
 def status() -> dict:
-    state = DaemonState(["PEARL", "WISH"])
+    state = DaemonState(["PEARL", "WISH"], beams=(*DEFAULT_BEAMS, DIAMOND_BEAM))
     for minutes in range(600, 0, -10):
         state.append_beam_sample("TS1", 150.0, "high", NOW - timedelta(minutes=minutes))
     state.update_beam_state("TS1", 150.0, "high")
+    state.update_health("diamond", "connected")
+    state.update_beam_state("Diamond", 300.1, "high")
     state.update_mcr_news("TS1 beam restored.")
     state.mcr_news_at = NOW
     state.update_health("beam", "reconnecting")
@@ -62,7 +69,7 @@ def status() -> dict:
                   "run_started_at": (NOW - HOUR).isoformat()},
         "WISH": {},  # nothing read yet
     }
-    return build(state, {"TS1": NOW - HOUR}, 30.0, NOW)
+    return build(state, {"TS1": NOW - HOUR, "Diamond": NOW - HOUR}, 30.0, NOW)
 
 
 if __name__ == "__main__":
