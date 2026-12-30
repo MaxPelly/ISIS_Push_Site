@@ -117,6 +117,18 @@ def test_a_beams_current_is_shown_in_its_unit():
     assert [row.split()[-2:] for row in shown] == [["152.3", "µA"], ["152.3", "mA"]]
 
 
+def test_a_beams_mode_is_shown_after_its_since_if_it_has_one():
+    shown = run_js(["beamRow", "powerClass"], """
+      const el = (tag, props, ...children) => props.textContent ?? children.join(""), sparkline = () => "";
+      const time = () => "12:00";
+      const beam = { name: "Diamond", current: 300.1, power: "high", since: "x", unit: "mA" };
+      console.log(JSON.stringify([beam, { ...beam, mode: null }, { ...beam, mode: "User" },
+                                  { ...beam, mode: "<b>", since: null }].map(beamRow)));
+    """)
+    without = "Diamondhigh 300.1 mA since 12:00"
+    assert shown == [without, without, f"{without} · mode: User", "Diamondhigh 300.1 mA · mode: <b>"]
+
+
 def test_the_page_loads_and_saves_the_quiet_hours_switches():
     saved = run_js(["loadPrefs", "savePrefs"], """
       const TIMEZONE = "Europe/London", topics = [], nodes = {}, document = { querySelectorAll: () => [] };

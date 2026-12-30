@@ -31,3 +31,4 @@ def test_the_status_is_taken_whole():
     assert status == SENT["status"]
     assert [(b["name"], b["unit"]) for b in status["beams"]][2:] == [("Muons", "µA"), ("Diamond", "mA")]
     assert (status["beams"][3]["current"], status["health"]["diamond"]) == (300.1, "connected")
+    assert [b["mode"] for b in status["beams"]] == [None, None, None, "User"]

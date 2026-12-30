@@ -231,7 +231,7 @@ Give each device its own SSH key, so that removing one doesn't lock out the othe
 
 ## Diamond's beam
 
-The monitor can also watch Diamond Light Source's stored beam (its README has the setting). Upgrade this site before turning that on, as 2.3.0 and older refuse a status with a fourth beam, and turn it off before rolling the site back to one of those. Diamond then has its own place in the Status section, in mA, and a line in the daily summary, for everyone who gets that, opted in or not.
+The monitor can also watch Diamond Light Source's stored beam (its README has the setting). Upgrade this site before turning that on, as 2.3.0 and older refuse a status with a fourth beam, and turn it off before rolling the site back to one of those. Diamond then has its own place in the Status section, in mA, and a line in the daily summary, for everyone who gets that, opted in or not. The summary then starts with a colour for each facility, e.g. "🟢 ISIS  ⚪ Diamond": 🟢 if each of its beams was up at least 90% of the time, ⚪ if not or if there's no data. Its border in the feed goes by ISIS's beams alone.
 
 Its notifications are opt-in: no device gets them until "Diamond beam" is ticked in its topics. The topic appears there once the monitor has sent its first Diamond notification, which it does as soon as it has a reading (reopen the app to see it).
 
@@ -239,7 +239,7 @@ Its notifications are opt-in: no device gets them until "Diamond beam" is ticked
 
 The top of the app shows the monitor's latest status, from `/ingest/status` (below), to signed-in devices only. It's read every 5 seconds while the page is visible, and the monitor sends it within 5 seconds of a change, so it's at most about 10 seconds behind.
 
-- **Beams:** each one's power, current and since when, with its last 24h as a line coloured by power.
+- **Beams:** each one's power, current and since when, with its last 24h as a line coloured by power. Diamond's also has the mode its machine is in, e.g. "User".
 - **Instruments:** each one's run number and state, title, and counts against its target as a progress bar (`≈` marks a target the monitor estimated).
 - **MCR news.**
 - **What the monitor can't read**, if it has lost the beam and instrument data, Diamond's beam data or the MCR news. Its status still arrives then, so nothing else would show why there are no notifications.
