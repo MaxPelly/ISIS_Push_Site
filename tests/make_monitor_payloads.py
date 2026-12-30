@@ -43,6 +43,7 @@ NOTIFICATIONS = {
         "TS1": dict(uptime_pct=95, trips=2, longest_on_streak=9 * HOUR, sparkline="▁▇█",
                     instrument_runs={"PEARL": (3, 300.0)}, coverage_pct=100),
         "TS2": dict(uptime_pct=0, trips=0, longest_on_streak=0 * HOUR, sparkline="", instrument_runs={}, coverage_pct=0),
+    }, {
         "Diamond": dict(uptime_pct=99, trips=1, longest_on_streak=20 * HOUR, sparkline="▇", instrument_runs={},
                         coverage_pct=100),
     }, time_now=NOW),
@@ -60,6 +61,7 @@ def status() -> dict:
     state.update_beam_state("TS1", 150.0, "high")
     state.update_health("diamond", "connected")
     state.update_beam_state("Diamond", 300.1, "high")
+    state.beam_modes["Diamond"] = "User"
     state.update_mcr_news("TS1 beam restored.")
     state.mcr_news_at = NOW
     state.update_health("beam", "reconnecting")

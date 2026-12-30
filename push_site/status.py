@@ -7,7 +7,7 @@ latest and serves it to signed-in devices. Version 1:
     {"v": 1, "kind": "status", "generated_at": ISO time, "interval_s": the most seconds between sends,
      "monitor_version": str, "health": {component: status},
      "beams": [{"name", "unit": "µA" or "mA" (µA if left out), "current": in unit or null, "power",
-                "since": ISO time or null,
+                "since": ISO time or null, "mode": the machine's, e.g. "User", or null (may be left out),
                 "history": {"interval_s", "values": [[in unit or null, power], ...]}}],
      "instruments": [{"name", "beam", "run_number", "run_state", "title",
                       "started_at": ISO time or null, "counts": µA·h or null,
@@ -124,8 +124,9 @@ _STATUS = _object(
     monitor_version=_str(LABEL),
     health=_health,
     beams=_list(_object(
-        ("unit",),
+        ("unit", "mode"),
         name=_str(SHORT), current=_optional(_number), power=_str(SHORT), since=_optional(_time), unit=_unit,
+        mode=_optional(_str(SHORT)),
         history=_object(interval_s=_interval, values=_list(_sample, MAX_HISTORY)),
     ), MAX_BEAMS),
     instruments=_list(_object(

@@ -289,9 +289,10 @@ function sparkline(history) {
 function beamRow(beam) {
   const current = beam.current === null ? "—" : `${beam.current.toFixed(1)} ${beam.unit || "µA"}`;
   const since = beam.since ? ` since ${time(beam.since)}` : "";
+  const mode = beam.mode ? ` · mode: ${beam.mode}` : "";
   return el("div", { className: `beam ${powerClass(beam.power)}` },
     el("span", { className: "name", textContent: beam.name }),
-    el("span", { className: "now" }, el("b", { textContent: beam.power }), ` ${current}${since}`),
+    el("span", { className: "now" }, el("b", { textContent: beam.power }), ` ${current}${since}${mode}`),
     sparkline(beam.history));
 }
 

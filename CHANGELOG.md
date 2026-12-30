@@ -10,9 +10,10 @@ To have the monitor watch Diamond's beam, upgrade this site first, then the moni
 
 - Diamond Light Source's stored beam, if the monitor watches it, is shown in the Status section, which also says if the monitor has lost that data ("Monitor problems" doesn't cover it). Its notifications are opt-in: each device can choose the "Diamond beam" topic, which appears once the monitor has sent its first one (close and reopen the app to see it).
 - The monitor's status may have up to 4 beams, rather than 3, and give each one's `unit`, "µA" or "mA" (µA if left out), which the Status section shows. TS1, TS2 and Muons are shown as before.
+- A beam in the monitor's status may have a `mode`, the mode its machine is in (text of up to 16 characters, or null), which the Status section shows. The monitor sends Diamond's, e.g. "User".
 - The README gives the upgrade steps as commands to paste, under "Upgrading" rather than in "Releases".
 - For development: the fixed topics, with their labels and kinds, are one table in `prefs.py`, and a failed push is handled in one place. The tests of the page's script fail on CI, rather than being skipped, if `node` is missing.
-- From the monitor's next release, the daily summary arrives as one notification rather than one per beam. Nothing changes in the site for it.
+- From the monitor's next release, the daily summary arrives as one notification rather than one per beam. If the monitor watches Diamond, it starts with a colour for each facility, e.g. "🟢 ISIS  ⚪ Diamond", and its colour in the feed goes by ISIS's beams alone. Nothing changes in the site for it.
 
 ## [2.3.0] - 2026-12-29
 

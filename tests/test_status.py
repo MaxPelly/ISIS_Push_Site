@@ -29,6 +29,11 @@ def test_any_other_unit_is_refused(unit):
         parse_status(status(beams=[{**BEAM, "unit": unit}]))
 
 
+def test_a_beams_mode_is_optional_and_kept_as_sent():
+    beams = [BEAM, {**BEAM, "mode": None}, {**BEAM, "mode": "User"}, {**BEAM, "mode": "x" * 16}]
+    assert parse_status(status(beams=beams))["beams"] == beams
+
+
 @pytest.mark.parametrize("change, match", [
     ({"v": 2}, "expected version 1"),
     ({"kind": "notification"}, 'kind: expected "status"'),
@@ -38,6 +43,8 @@ def test_any_other_unit_is_refused(unit):
     ({"health": {"x" * 17: "connected"}}, "health"),
     ({"beams": [BEAM] * 5}, "at most 4"),
     ({"beams": [{**BEAM, "current": float("nan")}]}, "beams: current"),
+    ({"beams": [{**BEAM, "mode": "x" * 17}]}, "beams: mode: expected text of at most 16"),
+    ({"beams": [{**BEAM, "mode": 4}]}, "beams: mode"),
     ({"beams": [{**BEAM, "history": {"interval_s": 600, "values": [[1.0]]}}]}, "current, power"),
     ({"instruments": [{**status()["instruments"][0], "title": "x" * (TITLE + 1)}]}, "title"),
     ({"instruments": [{**status()["instruments"][0], "auto": "no"}]}, "auto"),
